@@ -1788,6 +1788,119 @@ def draw_crystal(s, cx, cy, count, t):
 BOSS_ART = {"thornlord": (thornlord_image, draw_root_attack), "tyrant": (tyrant_image, None)}
 
 
+def title_backdrop():
+    """Night sky with nebulae over the three realms (drawn once)."""
+    if "title" not in _cache:
+        s = pygame.Surface((W, H))
+        for y in range(0, H, 3):
+            k = y / H
+            s.fill((int(12 + 38 * k), int(8 + 20 * k), int(30 + 62 * k)), (0, y, W, 3))
+        rng = random.Random(7)
+        for cx, cy, col in ((110, 90, (120, 50, 150)), (520, 60, (40, 90, 160)), (330, 200, (150, 60, 110))):
+            cloud = pygame.Surface((W, H), pygame.SRCALPHA)
+            for _ in range(70):
+                x, y = rng.gauss(cx, 62), rng.gauss(cy, 24)
+                pygame.draw.circle(cloud, (*col, 7), (int(x), int(y)), rng.randint(8, 30))
+            s.blit(cloud, (0, 0))
+        pygame.draw.circle(s, (74, 58, 120), (578, 108), 20)                  # ringed planet
+        pygame.draw.circle(s, (104, 82, 150), (572, 102), 12)
+        pygame.draw.ellipse(s, (190, 160, 225), (546, 100, 66, 17), 1)
+        for x, h, c in ((40, 74, (30, 52, 58)), (170, 52, (36, 56, 70)), (270, 88, (82, 104, 150)),
+                        (372, 70, (70, 90, 135)), (480, 56, (66, 40, 66)), (600, 82, (78, 36, 48))):
+            peak = (x, 316 - h)
+            pygame.draw.polygon(s, c, [(x - 112, 320), peak, (x + 112, 320)])
+            if 240 < x < 420:                                                 # snow caps
+                pygame.draw.polygon(s, (200, 218, 245), [(x - 22, peak[1] + 17), peak, (x + 22, peak[1] + 17),
+                                                         (x + 8, peak[1] + 12), (x - 4, peak[1] + 19)])
+        pygame.draw.polygon(s, (112, 40, 34), [(588, 235), (612, 235), (606, 244), (596, 241)])
+        for col, pts in (((38, 84, 50), [(0, 292), (70, 304), (150, 300), (232, 322), (232, 360), (0, 360)]),
+                         ((70, 40, 42), [(408, 322), (480, 302), (560, 306), (640, 290), (640, 360), (408, 360)]),
+                         ((150, 175, 208), [(196, 360), (240, 318), (320, 308), (400, 318), (444, 360)])):
+            pygame.draw.polygon(s, col, pts)
+            pygame.draw.lines(s, shade(col, 38), False, pts[:-2], 2)
+        for _ in range(22):
+            pine(s, rng.randint(0, 218), rng.randint(310, 352), rng.randint(12, 24), (24, 62, 40))
+        for _ in range(11):                                                   # lava cracks
+            x, y = rng.randint(425, 630), rng.randint(320, 354)
+            pygame.draw.lines(s, (255, 125, 40), False, [(x, y), (x + 8, y + 3), (x + 13, y - 1), (x + 21, y + 3)], 2)
+        for _ in range(9):                                                    # ice spikes
+            x, y = rng.randint(250, 390), rng.randint(324, 354)
+            h = rng.randint(8, 18)
+            pygame.draw.polygon(s, (190, 226, 255), [(x - 4, y), (x, y - h), (x + 4, y)])
+            pygame.draw.line(s, (240, 250, 255), (x, y - h), (x, y - 2))
+        _cache["title"] = s
+    return _cache["title"]
+
+
+def draw_title_scene(s, t, saved):
+    s.blit(title_backdrop(), (0, 0))
+    for i in range(110):                                                      # twinkling stars
+        glint = math.sin(t * (1 + i % 3) + i * 2.3)
+        if glint > -0.4:
+            x, y = (i * 97 + i * i * 13) % W, (i * 53) % 230
+            s.fill((235, 228, 255) if glint > .6 else (150, 140, 200), (x, y, 1, 1))
+            if glint > .93 and i % 4 == 0:
+                s.fill((235, 228, 255), (x - 2, y, 5, 1))
+                s.fill((235, 228, 255), (x, y - 2, 1, 5))
+    k = (t % 6) / 0.9                                                         # shooting star
+    if k < 1:
+        x, y = 60 + 520 * ((int(t / 6) * 0.37) % 0.8) + k * 130, 14 + k * 50
+        pygame.draw.line(s, (255, 245, 220), (x - 26, y - 10), (x, y), 1)
+    # the two risen crown bearers, the queen, and the hero facing them
+    s.blit(thornlord_image(t, 0, 0, 1, 1), (2, 206))
+    s.blit(tyrant_image(t, 0, 0, 1, 1), (488, 208))
+    queen = enemy_sprite("queen", 2)
+    s.blit(queen, queen.get_rect(midbottom=(458, 340 + math.sin(t * 2) * 3)))
+    look = saved.get("look") if saved else None
+    gear = saved.get("gear", {}) if saved else {}
+    hero = hero_sprite(look or {k: 0 for k in LOOK_OPTIONS}, {k: gear.get(k) for k in SLOTS}, 3)
+    s.blit(hero, hero.get_rect(midbottom=(196, 348 + int(math.sin(t * 2.6) * 1.5))))
+    for i in range(46):                                                       # leaves, snow and embers
+        k = (t * (.12 + (i % 5) * .025) + i * .177) % 1
+        if i % 3 == 0:
+            s.fill((130, 205, 90), (int((i * 41) % 220 + math.sin(t * 2 + i) * 9), int(200 + k * 155), 3, 2))
+        elif i % 3 == 1:
+            s.fill((235, 245, 255), (int(230 + (i * 29) % 190 + math.sin(t + i) * 6), int(180 + k * 175), 2, 2))
+        else:
+            s.fill((255, 130 + int(110 * k), 45), (int(420 + (i * 37) % 215 + math.sin(t * 3 + i) * 5), int(352 - k * 160), 2, 2))
+    # crown with the three jewels circling it
+    cy = 32 + math.sin(t * 2) * 2
+    orbit = [(math.cos(t * 1.1 + i * math.tau / 3), math.sin(t * 1.1 + i * math.tau / 3), i) for i in range(3)]
+    for dx, dy, i in orbit:
+        if dy < 0:
+            draw_shard(s, 320 + dx * 62, cy + 3 + dy * 12, i, True, 6)
+    pts = [(290, cy + 20), (286, cy - 8), (303, cy + 5), (320, cy - 20), (337, cy + 5), (354, cy - 8), (350, cy + 20)]
+    pygame.draw.polygon(s, (230, 175, 50), pts)
+    pygame.draw.polygon(s, (255, 230, 130), pts, 2)
+    pygame.draw.line(s, (150, 100, 30), (294, cy + 14), (346, cy + 14), 2)
+    for x, y in ((286, cy - 10), (320, cy - 22), (354, cy - 10)):
+        pygame.draw.circle(s, (255, 240, 170), (x, int(y)), 3)
+    for i, x in enumerate((303, 320, 337)):
+        draw_shard(s, x, cy + 6, i, True, 5)
+    for dx, dy, i in orbit:
+        if dy >= 0:
+            draw_shard(s, 320 + dx * 62, cy + 3 + dy * 12, i, True, 8)
+    shine = (t * 190) % 1100 - 150                                            # light sweeping the title
+    for word, top, px in (("THE TRIUNE", 66, 6), ("CROWN", 118, 10)):
+        x = (W - (len(word) * 6 - 1) * px) // 2
+        for ch in word:
+            for row, bits in enumerate(GLYPHS.get(ch, "").split()):
+                for c, b in enumerate(bits):
+                    if b == "1":
+                        r = pygame.Rect(x + c * px, top + row * px, px, px)
+                        pygame.draw.rect(s, (24, 12, 30), r.inflate(4, 4).move(1, 2))
+            for row, bits in enumerate(GLYPHS.get(ch, "").split()):
+                for c, b in enumerate(bits):
+                    if b == "1":
+                        r = pygame.Rect(x + c * px, top + row * px, px, px)
+                        col = (255, 236 - row * 18, 140 - row * 15)
+                        if abs(r.x + r.y * .6 - shine) < 16:
+                            col = (255, 255, 235)
+                        pygame.draw.rect(s, col, r)
+                        s.fill(shade(col, 34), (r.x, r.y, px, 2))
+            x += 6 * px
+
+
 # ===================== BATTLE =====================
 class Enemy:
     def __init__(self, kind, spot, scaling, layout=None):
@@ -2539,39 +2652,21 @@ class Game:
     # ---------- screens ----------
     def title(self, keys):
         ui, s = self.ui, self.ui.s
-        for y in range(0, H, 6):
-            s.fill((18 + y // 18, 12 + y // 30, 34 + y // 9), (0, y, W, 6))
-        for i in range(90):
-            if math.sin(self.t * 2 + i) > -0.5:
-                s.set_at(((i * 97) % W, (i * 53) % 250), (200, 190, 240))
-        for x in range(-80, W, 120):
-            pygame.draw.polygon(s, (30, 22, 52), [(x, H), (x + 90, 262 + (x % 37)), (x + 190, H)])
-        cy = 50 + math.sin(self.t * 2) * 3
-        pts = [(288, cy + 24), (284, cy - 8), (302, cy + 6), (320, cy - 18), (338, cy + 6), (356, cy - 8), (352, cy + 24)]
-        pygame.draw.polygon(s, (230, 175, 50), pts)
-        pygame.draw.polygon(s, (255, 230, 130), pts, 2)
-        for i, x in enumerate((302, 320, 338)):
-            draw_shard(s, x, cy + 14, i, True, 6)
-        for word, y, px in (("THE TRIUNE", 98, 8), ("CROWN", 163, 11)):
-            x = (W - (len(word) * 6 - 1) * px) // 2
-            for ch in word:
-                for row, bits in enumerate(GLYPHS.get(ch, "").split()):
-                    for c, b in enumerate(bits):
-                        if b == "1":
-                            r = pygame.Rect(x + c * px, y + row * px, px - 1, px - 1)
-                            pygame.draw.rect(s, (80, 40, 40), r.move(2, 3))
-                            pygame.draw.rect(s, (255, 235 - row * 17, 140 - row * 14), r)
-                x += 6 * px
+        draw_title_scene(s, self.t, (self.saved or {}).get("hero"))
         if not self.saved:
-            if ui.button((250, 272, 140, 26), "Begin Quest [Enter]") or pygame.K_RETURN in keys:
+            if ui.button((250, 226, 140, 28), "Begin Quest [Enter]") or pygame.K_RETURN in keys:
                 self.hero = Hero()
                 self.go("create")
             return
-        if ui.button((250, 262, 140, 26), "Continue [Enter]") or pygame.K_RETURN in keys:
+        data = self.saved["hero"]
+        ui.panel((228, 276, 184, 18), (30, 24, 46))
+        ui.text(f"Level {data.get('level', 1)}   -   Crown shards {len(data.get('shards', []))}/3",
+                (320, 285), (255, 225, 140), 15, "center", 176)
+        if ui.button((250, 212, 140, 28), "Continue [Enter]") or pygame.K_RETURN in keys:
             self.hero = Hero.from_data(self.saved["hero"])
             self.tab, self.battle = "map", None
             self.go("play")
-        elif ui.button((250, 296, 140, 24), "Erase save?" if self.wipe_armed else "New Game"):
+        elif ui.button((250, 246, 140, 22), "Erase save?" if self.wipe_armed else "New Game"):
             if self.wipe_armed:
                 self.hero, self.wipe_armed = Hero(), False
                 self.go("create")
