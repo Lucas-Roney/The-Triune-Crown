@@ -96,7 +96,7 @@ ENEMIES = {  # hp, dmg, seconds per attack, xp, art model, behaviour
     "crystal": _foe("Living Shard", "crystal"), "snow": _foe("Rime Fox", "fox", "swift"),
     "wisp": _foe("Frost Wisp", "wisp", "swift"), "beetle": _foe("Glacier Beetle", "beetle", "tough"),
     "witch": _foe("Ice Witch", "witch", "healer"), "yeti": _foe("Yeti", "yeti", "brute"),
-    "queen": _boss("The Frost Queen", "queen", 280, 17, 2.8, 100, ("snow", "witch")),
+    "queen": _boss("The Frost Queen", "queen", 280, 17, 2.8, 100, ("snow", "wisp")),
     # Ascension
     "knight": _foe("Hollow Knight", "knight", "brute"), "seraph": _foe("Fallen Seraph", "seraph", "healer"),
     "monarch": _boss("The Hollow Monarch", "monarch", 420, 22, 3.0, 200, ("knight", "seraph")),
@@ -116,6 +116,13 @@ BOSSES = {  # crown bosses with their own layered model and special attack (time
                    phase2="Stoke the forges! Everyone join the barbecue!",
                    phase3="NOW you've made me boil over!",
                    death="Snuffed... like a birthday candle..."),
+    "queen": dict(jewel=2, special="ICE SHIELD", charge=0.9, ward=3.0, wait=4.0, slam=1.0, delay=2.4,
+                  hits=(0, 0), pierce=False, banner=(28, 44, 82), minions={"snow": "poison", "wisp": "burn"},
+                  note="ICE SHIELD: 3s of immunity once per phase. Fight her minions meanwhile.",
+                  intro="Hush. Winter is speaking.",
+                  phase2="Attend me! Our guest looks far too warm.",
+                  phase3="Enough thawing. FREEZE!",
+                  death="How... refreshing..."),
 }
 MODS = {  # name: (label, colour, description)
     "poison": ("Poison", (120, 230, 80), "Its hits cut your damage by 25% for 4s."),
@@ -280,7 +287,7 @@ NODES = [
     ("Glass Lake", 2, (1060, 150), 34.88, 13, 11, [["witch", "crystal", "+rimed"], ["snow", "witch", "wisp", "+burn", "+poison"], ["witch", "yeti", "beetle", "+rimed"]]),
     ("Howling Peak", 2, (1140, 95), 42.33, 14, 12, [["beetle", "snow", "beetle", "+rimed", "+burn"], ["yeti", "wisp", "+poison"], ["yeti", "witch", "snow", "wisp", "+burn", "+poison"]]),
     ("Rime Keep", 2, (1220, 135), 46.2, 15, 13, [["crystal", "witch", "wisp", "+rimed", "+burn"], ["yeti", "witch", "+poison"], ["yeti", "witch", "beetle", "snow", "wisp", "+poison", "+rimed", "+burn"]]),
-    ("Frozen Court", 2, (1300, 105), 51.87, 16, 14, [["snow", "witch", "wisp", "+poison", "+burn"], ["queen:rimed"]]),
+    ("Frozen Court", 2, (1300, 105), 51.87, 16, 14, [["snow", "witch", "wisp", "+poison", "+burn"], ["queen:rimed", "snow:poison", "wisp:burn"]]),
     ("The Sky Throne", 3, (1490, 85), 44.7, 19, 15, [["knight", "seraph", "knight", "+rimed", "+burn", "+poison"], ["thornlord:poison"], ["tyrant:burn"], ["monarch:rimed:burn"]]),
 ]
 SHARD_NODES = {5: 0, 10: 1, 15: 2}   # node id -> crown shard
@@ -1785,7 +1792,6 @@ def draw_crystal(s, cx, cy, count, t):
         pygame.draw.polygon(s, (230, 250, 255), [(x, cy + 70), (x + 4, cy + 75), (x, cy + 80), (x - 4, cy + 75)])
 
 
-BOSS_ART = {"thornlord": (thornlord_image, draw_root_attack), "tyrant": (tyrant_image, None)}
 
 
 def title_backdrop():
@@ -1849,8 +1855,8 @@ def draw_title_scene(s, t, saved):
     # the two risen crown bearers, the queen, and the hero facing them
     s.blit(thornlord_image(t, 0, 0, 1, 1), (2, 206))
     s.blit(tyrant_image(t, 0, 0, 1, 1), (488, 208))
-    queen = enemy_sprite("queen", 2)
-    s.blit(queen, queen.get_rect(midbottom=(458, 340 + math.sin(t * 2) * 3)))
+    queen = pygame.transform.scale(queen_image(t, 0, 0, 1, 1), (114, 93))
+    s.blit(queen, queen.get_rect(midbottom=(456, 346)))
     look = saved.get("look") if saved else None
     gear = saved.get("gear", {}) if saved else {}
     hero = hero_sprite(look or {k: 0 for k in LOOK_OPTIONS}, {k: gear.get(k) for k in SLOTS}, 3)
@@ -1901,6 +1907,93 @@ def draw_title_scene(s, t, saved):
             x += 6 * px
 
 
+def queen_image(t, wind, _slam, rage, frac, flash=False):
+    """Layers: ice spires, orbiting shards, gown, bodice, arms and staff, hair, face, crown, jewel."""
+    s = pygame.Surface((76, 62), pygame.SRCALPHA)
+    ice, ice2, ice3, white = (150, 210, 250), (96, 150, 214), (60, 94, 160), (236, 248, 255)
+    hy = round(math.sin(t * 1.8) * 2 - 3 * wind)                  # she floats
+    for x, h, w in ((10, 24, 6), (20, 36, 5), (56, 36, 5), (66, 24, 6), (4, 13, 4), (72, 13, 4)):
+        pygame.draw.polygon(s, ice2, [(x - w, 61), (x, 61 - h), (x + w, 61)])
+        pygame.draw.polygon(s, ice, [(x - w, 61), (x, 61 - h), (x - 1, 61)])
+        pygame.draw.line(s, white, (x, 61 - h), (x, 61 - h + 7))
+    orbit = [(math.cos(a) * 31, math.sin(a) * 8, a, i) for i in range(6)
+             for a in [t * (1.1 + 2.5 * wind) + i * math.tau / 6]]
+
+    def shard(dx, dy, i):
+        x, y = 38 + dx, 31 + dy + math.sin(t * 3 + i) * 2 - 9 * wind
+        pygame.draw.polygon(s, ice, [(x, y - 5), (x + 2, y), (x, y + 5), (x - 2, y)])
+        pygame.draw.line(s, white, (x, y - 4), (x, y + 1))
+    for dx, dy, a, i in orbit:
+        if math.sin(a) < 0:
+            shard(dx, dy, i)
+    hair = [(31, 14 + hy), (45, 14 + hy), (52, 30 + hy), (50 + math.sin(t * 2) * 2, 42 + hy), (44, 33 + hy),
+            (32, 33 + hy), (26 + math.sin(t * 2 + 1) * 2, 42 + hy), (24, 30 + hy)]
+    pygame.draw.polygon(s, (190, 225, 255), hair)
+    gown = [(33, 31 + hy), (43, 31 + hy), (52, 44 + hy), (58, 56 + hy), (52, 53 + hy), (48, 60 + hy),
+            (43, 54 + hy), (38, 61 + hy), (33, 54 + hy), (28, 60 + hy), (24, 53 + hy), (18, 56 + hy), (24, 44 + hy)]
+    pygame.draw.polygon(s, ice2, gown)
+    pygame.draw.polygon(s, ice, [(33, 31 + hy), (38, 31 + hy), (36, 55 + hy), (28, 54 + hy), (25, 46 + hy)])
+    pygame.draw.polygon(s, white, [(36, 34 + hy), (40, 34 + hy), (43, 50 + hy), (38, 56 + hy), (33, 50 + hy)])
+    for x, y in ((30, 46), (46, 44), (50, 52), (27, 51), (38, 43)):
+        s.fill(white if int(t * 4 + x) % 3 else (255, 255, 255), (x, y + hy, 1, 2))
+    pygame.draw.polygon(s, ice3, [(32, 24 + hy), (44, 24 + hy), (42, 33 + hy), (34, 33 + hy)])
+    for side in (-1, 1):                                          # collar spikes
+        pygame.draw.polygon(s, white, [(38 + side * 6, 26 + hy), (38 + side * 15, 17 + hy), (38 + side * 9, 29 + hy)])
+    for side in (-1, 1):                                          # arms lift to cast
+        hand = (38 + side * (17 - 2 * wind), 37 + hy - 22 * wind)
+        pygame.draw.line(s, ice, (38 + side * 7, 27 + hy), hand, 3)
+        pygame.draw.circle(s, (206, 222, 250), (int(hand[0]), int(hand[1])), 2)
+        if side < 0:                                              # staff
+            top = (hand[0] - 1, hand[1] - 20)
+            pygame.draw.line(s, (200, 214, 235), (hand[0] + 1, hand[1] + 17), top, 2)
+            pygame.draw.polygon(s, (90, 200, 255), [(top[0], top[1] - 7), (top[0] + 4, top[1]),
+                                                    (top[0], top[1] + 3), (top[0] - 4, top[1])])
+            s.fill(white, (int(top[0]) - 1, int(top[1]) - 4, 2, 3))
+        elif wind > .2:
+            pygame.draw.circle(s, white, (int(hand[0]), int(hand[1]) - 3), int(2 + 3 * wind))
+    pygame.draw.ellipse(s, (214, 230, 252), (32, 13 + hy, 13, 14))       # face
+    eye = (255, 255, 255) if rage >= 3 or wind else (60, 130, 230)
+    for x in (34, 40):
+        pygame.draw.line(s, (80, 110, 170), (x, 17 + hy), (x + 2, 18 + hy if x < 38 else 16 + hy))
+        s.fill(eye, (x, 19 + hy, 2, 2))
+    pygame.draw.line(s, (96, 110, 180), (36, 23 + hy), (40, 23 + hy))
+    pygame.draw.polygon(s, (170, 195, 235), [(30, 15 + hy), (30, 7 + hy), (33, 11 + hy), (34, 3 + hy), (37, 9 + hy),
+                                             (38, hy), (40, 9 + hy), (43, 3 + hy), (44, 11 + hy), (47, 7 + hy), (47, 15 + hy)])
+    pygame.draw.line(s, white, (31, 14 + hy), (46, 14 + hy))
+    if frac > 0:
+        draw_shard(s, 38, 10 + hy, 2, True, 6)
+    for dx, dy, a, i in orbit:
+        if math.sin(a) >= 0:
+            shard(dx, dy, i)
+    return finish_boss(s, None, (38, 10 + hy), 2, frac, t, flash)
+
+
+def draw_ice_dome(s, x, y, gather, solid, left):
+    """Crystals spiral inward (gather 0..1) and lock into a faceted dome that thins as it expires (left 1..0)."""
+    t = pygame.time.get_ticks() / 1000
+    cx, cy, rx, ry = x, y - 54, 68, 70
+    if solid:
+        veil = pygame.Surface((rx * 2 + 2, ry * 2 + 2), pygame.SRCALPHA)
+        pts = [(rx + math.cos(i * math.pi / 5 + math.pi / 10) * rx, ry + math.sin(i * math.pi / 5 + math.pi / 10) * ry)
+               for i in range(10)]
+        for i in range(10):
+            a = 40 + (i % 3) * 22 + (50 if int(t * 7) % 10 == i else 0)
+            pygame.draw.polygon(veil, (170, 220, 255, int(a * (.4 + .6 * left))), [(rx, ry * .7), pts[i], pts[i - 1]])
+        pygame.draw.polygon(veil, (225, 246, 255, int(120 + 135 * left)), pts, 3)
+        s.blit(veil, (cx - rx, cy - ry))
+    for i in range(18):
+        k = 1 if solid else max(0, min(1, gather * 1.6 - (i % 6) * .1))
+        a = i * math.tau / 18 + (t * .5 if solid else (1 - k) * 5 + t * 2)
+        d = 1 + (1 - k) * 1.5
+        px, py = cx + math.cos(a) * rx * d, cy + math.sin(a) * ry * d
+        h = 5 + i % 3 * 2
+        pygame.draw.polygon(s, (205, 238, 255), [(px, py - h), (px + 3, py), (px, py + h), (px - 3, py)])
+        pygame.draw.line(s, (255, 255, 255), (px, py - h + 1), (px, py))
+
+
+BOSS_ART = {"thornlord": (thornlord_image, draw_root_attack), "tyrant": (tyrant_image, None), "queen": (queen_image, None)}
+
+
 # ===================== BATTLE =====================
 class Enemy:
     def __init__(self, kind, spot, scaling, layout=None):
@@ -1920,6 +2013,7 @@ class Enemy:
         self.boss = BOSSES.get(kind)
         self.cast, self.cool, self.struck_yet = None, 0.0, False     # special attack timing
         self.volley = []
+        self.warded, self.hush = set(), 0.0               # phases that have used the ice shield
         if self.boss:
             self.delay = self.boss["delay"]
             self.timer = 0.0
@@ -1929,6 +2023,10 @@ class Enemy:
         if self.boss:
             return pygame.Rect(self.x - 52, self.y - 112, 104, 112)
         return enemy_sprite(self.kind, self.scale).get_rect(midbottom=(self.x, self.y))
+
+    def immune(self):
+        b = self.boss
+        return bool(b and "ward" in b and self.cast is not None and self.cast >= b["charge"])
 
     def traits(self):
         return [f"{MODS[m][0]}: {MODS[m][2]}" for m in sorted(self.mods)] + self.nature()
@@ -2019,7 +2117,9 @@ class Battle:
 
     def aim(self):
         alive = self.living()
-        return self.target if self.target in alive else random.choice(alive)
+        if self.target in alive:
+            return self.target
+        return random.choice([e for e in alive if not e.immune()] or alive)
 
     def number(self, x, y, msg, color, size=18):
         """Floating text placed in the nearest free spot, so it never covers other text or the HUD.
@@ -2133,6 +2233,11 @@ class Battle:
     def hurt(self, e, dmg, color, big=False, pierce=False):
         if e.hp <= 0:
             return
+        if e.immune():
+            if e.hush <= 0:
+                e.hush = 0.45
+                self.number(e.x, e.rect().top + 20, "IMMUNE", (190, 235, 255), 20)
+            return
         bonus = self.hero.bonus
         if "rimed" in e.mods and not (pierce or bonus("pierce")):
             dmg *= 0.75
@@ -2187,10 +2292,9 @@ class Battle:
         frac = e.hp / e.max
         if e.phase == 1 and frac < 0.66:
             e.phase = 2
-            used = {a.spot for a in self.living()}
-            free = [i for i in range(len(self.layout)) if i not in used][:len(e.d["boss"])]
-            self.enemies = [a for a in self.enemies if a.spot not in free]
-            self.enemies += [Enemy(k, i, self.scaling * 0.7, self.layout) for i, k in zip(free, e.d["boss"])]
+            if e.boss and "ward" in e.boss and e.cast is None:
+                e.cool = 0.0
+            self.summon(e.d["boss"], e)
             if e.boss:
                 self.say(e.boss["phase2"])
             else:
@@ -2198,6 +2302,8 @@ class Battle:
         elif e.phase == 2 and frac < 0.33:
             e.phase = 3
             e.delay *= 0.75
+            if e.boss and "ward" in e.boss and e.cast is None:
+                e.cool = 0.0
             self.shake = 0.4
             if e.boss:
                 self.say(e.boss["phase3"])
@@ -2261,6 +2367,10 @@ class Battle:
             blocked = hit * (0.5 + self.hero.bonus("c_block"))
             hit -= blocked
             self.number(hx + 62, 132, f"crystal {max(1, round(blocked))}", SHARD_COLORS[2], 17)
+            for i in range(26 if not self.crystal else 8):   # facets chip, then burst on the last block
+                a = i * 2.4
+                self.glass.append([hx + math.cos(a) * 58, self.HERO[1] - 55 + math.sin(a) * 66, math.cos(a) * 70,
+                                   math.sin(a) * 50 - 20, random.uniform(0.35, 0.75), random.randint(2, 5)])
             if self.hero.bonus("c_reflect"):
                 self.hurt(e, blocked * self.hero.bonus("c_reflect") + self.st["dmg"], SHARD_COLORS[2])
         if (smash or carried or self.hero.bonus("bulwark")) and self.shield > 0:
@@ -2331,7 +2441,7 @@ class Battle:
         for name in ("lunge", "flash", "shake"):
             setattr(self, name, max(0, getattr(self, name) - dt))
         for e in self.enemies:
-            for name in ("flash", "recoil", "lunge", "fade", "silence"):
+            for name in ("flash", "recoil", "lunge", "fade", "silence", "hush"):
                 setattr(e, name, max(0, getattr(e, name) - dt))
         for f in self.floats:
             f[1] -= 20 * dt
@@ -2417,6 +2527,8 @@ class Battle:
     def boss_special(self, e, dt):
         """Charge, strike (one blow or a volley), recover. Returns True while the boss is busy."""
         b = e.boss
+        if "ward" in b:
+            return self.ice_shield(e, dt)
         if e.cast is None:
             e.cool += dt
             if e.cool < b["every"] * (0.75 if e.phase == 3 else 1):
@@ -2437,6 +2549,39 @@ class Battle:
         if e.cast >= b["charge"] + b["slam"] + 0.6:
             e.cast, e.cool, e.timer = None, 0.0, 0.0
         return True
+
+    def ice_shield(self, e, dt):
+        """Once per phase: crystals gather, then a few seconds of total immunity while minions fight on."""
+        b = e.boss
+        if e.cast is None:
+            if e.phase in e.warded:
+                return False
+            e.cool += dt
+            if e.cool < b["wait"]:
+                return False
+            e.warded.add(e.phase)
+            e.cast = 0.0
+        was = e.cast
+        e.cast += dt
+        if was < b["charge"] <= e.cast:
+            self.shake = 0.25
+            if len(self.living()) == 1:              # never leave her dome unguarded
+                self.summon(list(b["minions"])[e.phase % 2:][:1], e)
+        if e.cast >= b["charge"] + b["ward"]:
+            self.burst(e, (190, 235, 255))
+            e.cast, e.cool, e.timer = None, 0.0, 0.0
+        return True
+
+    def summon(self, kinds, boss):
+        used = {a.spot for a in self.living()}
+        free = [i for i in range(len(self.layout)) if i not in used][:len(kinds)]
+        self.enemies = [a for a in self.enemies if a.spot not in free]
+        for kind, spot in zip(kinds, free):
+            a = Enemy(kind, spot, self.scaling * 0.7, self.layout)
+            mod = (boss.boss or {}).get("minions", {}).get(kind)
+            if mod:
+                a.mods.add(mod)
+            self.enemies.append(a)
 
     def draw(self, ui, mouse):
         """Draws onto ui.s, which is the 640x200 view while this runs."""
@@ -2487,7 +2632,12 @@ class Battle:
                 if e.d.get("ai") == "heavy" and not e.boss and e.timer > e.delay - 1.2:
                     ui.bar((x - bw // 2, top + 6, bw, 2), (e.timer - e.delay + 1.2) / 1.2, (255, 160, 40))
                     labels.append(("SMASH!", (x, top - (23 if e.mods else 8)), (255, 150, 50)))
-                if e.cast is not None and not e.struck_yet:
+                if e.cast is not None and "ward" in e.boss:
+                    c, w_ = e.boss["charge"], e.boss["ward"]
+                    left = e.cast / c if e.cast < c else 1 - (e.cast - c) / w_
+                    ui.bar((x - bw // 2, top + 6, bw, 3), max(0, min(1, left)), (170, 230, 255))
+                    labels.append((e.boss["special"] + "!", (x, top + 14), (190, 235, 255)))
+                elif e.cast is not None and not e.struck_yet:
                     total = e.boss["charge"] + (e.boss["slam"] if e.boss["hits"][1] == 1 else 0)
                     ui.bar((x - bw // 2, top + 6, bw, 3), min(1, e.cast / total), (255, 120, 40))
                     labels.append((e.boss["special"] + "!", (x, top + 14), (255, 160, 60)))
@@ -2528,7 +2678,11 @@ class Battle:
         for p in self.parts:
             pygame.draw.rect(s, p[5], (int(p[0]), int(p[1]), 3, 3))
         for e in self.living():
-            if e.cast is not None:
+            if e.cast is not None and "ward" in e.boss:
+                c = e.boss["charge"]
+                draw_ice_dome(s, e.x, e.y, min(1, e.cast / c), e.immune(),
+                              max(0, 1 - (e.cast - c) / e.boss["ward"]))
+            elif e.cast is not None:
                 c, d = e.boss["charge"], e.boss["slam"]
                 after = max(0, min(1, (e.cast - c - d) / .6))
                 k, hit = min(1, e.cast / c), max(0, min(1, (e.cast - c) / d))
