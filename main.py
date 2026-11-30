@@ -1,7 +1,10 @@
-"""THE TRIUNE CROWN.  Run: python -m main   (needs pygame or pygame-ce)"""
+"""THE TRIUNE CROWN.  Run: python main.py   (needs pygame or pygame-ce)"""
 import asyncio
+import json
 import math
+import os
 import random
+import sys
 
 import pygame
 
@@ -10,55 +13,98 @@ VIEW = pygame.Rect(0, 20, 640, 200)       # top area: map / battle / tabs
 
 # ===================== DATA (edit content here) =====================
 ARMOR_K = 120                 # armor reduction = armor / (armor + K)
+DODGE_K = 160                 # dodge = agility / (agility + K)
 CRIT_MULT = 1.75
 POINTS_PER_LEVEL = 3
 WAVE_HEAL = 0.3               # fraction of Max Life restored between waves
 BAG_SIZE = 40
-BASE = {"life": 100, "dmg": 7, "armor": 0, "aspd": 1.0, "crit": 5}   # bare fists, no gear
-ATTRS = {"life": ("Max Life", 14), "dmg": ("Damage", 2),
-         "armor": ("Armor", 4), "aspd": ("Attack Speed %", 3)}
-SLOTS = ["weapon", "offhand", "armor", "ring"]
-ITEM_BASES = {  # slot: (kinds, main stat, base value)
-    "weapon": (["Sword", "Axe", "Spear"], "dmg", 4),
-    "offhand": (["Buckler", "Kite Shield", "Ward"], "armor", 6),
-    "armor": (["Jerkin", "Mail", "Plate"], "life", 24),
-    "ring": (["Band", "Signet", "Loop"], "crit", 3),
+SAVE_FILE = "triune_save.json"
+AUTOSAVE_SECONDS = 3
+BASE = {"life": 100, "dmg": 7, "armor": 0, "aspd": 1.0, "magic": 0, "agility": 0, "divinity": 0, "crit": 5}
+ATTRS = {  # stat: (name, short name, gain per attribute point, help)
+    "life": ("Max Life", "Life", 14, "Damage you can take before falling."),
+    "dmg": ("Damage", "Damage", 2, "Physical damage per hit. Brutes resist 25% of it."),
+    "armor": ("Armor", "Armor", 4, "Reduces normal (not special) damage taken."),
+    "aspd": ("Attack Speed", "Speed", 3, "How often you attack."),
+    "magic": ("Magic", "Magic", 2, "Extra magic damage per hit. Double against healers and delays their healing."),
+    "agility": ("Agility", "Agility", 3, "Chance to dodge enemy attacks."),
+    "divinity": ("Divinity", "Divinity", 3, "Luck: more crits, more drops, better rarity."),
 }
+SLOTS = ["weapon", "shield", "chest", "gloves", "ring", "amulet", "relic", "orb"]
+SLOT_NAMES = {"weapon": ("Weapon", "Wpn", "Weapons"), "shield": ("Shield", "Shd", "Shields"),
+              "chest": ("Chestplate", "Chs", "Chestplates"), "gloves": ("Gloves", "Glv", "Gloves"),
+              "ring": ("Ring", "Rng", "Rings"), "amulet": ("Amulet", "Aml", "Amulets"),
+              "relic": ("Relic", "Rel", "Relics"), "orb": ("Orb", "Orb", "Orbs")}
+SLOT_UNLOCK = {  # slot: (kind, value, hint)   "node" = location cleared, "shard" = shards held
+    "gloves": ("node", 2, "Clear Wolf Run"), "ring": ("shard", 1, "Claim 1 crown shard"),
+    "amulet": ("node", 8, "Clear Lava Ford"), "orb": ("shard", 2, "Claim 2 crown shards"),
+    "relic": ("node", 13, "Clear Howling Peak")}
+ITEM_KINDS = {"weapon": ["Sword", "Axe", "Spear"], "shield": ["Buckler", "Kite Shield", "Ward"],
+              "chest": ["Jerkin", "Mail", "Plate"], "gloves": ["Wraps", "Gloves", "Gauntlets"],
+              "ring": ["Band", "Signet", "Loop"], "amulet": ["Pendant", "Talisman", "Choker"],
+              "relic": ["Idol", "Tome", "Horn"], "orb": ["Orb", "Sphere", "Eye"]}
+GEAR_AFFINITY = {  # main, then secondary, then (rarer) third
+    "weapon": ("dmg", "aspd", "magic"), "shield": ("armor", "life", "magic"),
+    "chest": ("life", "armor", "dmg"), "gloves": ("aspd", "dmg", "agility")}
+CHARM_AFFINITY = {  # main focus, then the two things it can also carry
+    "ring": ("agility", ("dmg", "aspd")), "amulet": ("divinity", ("life", "armor")),
+    "orb": ("magic", ("dmg", "life"))}
+WILD = ("agility", "magic", "divinity")      # relics
+STAT_BASE = {"life": 18, "dmg": 3.2, "armor": 4.5, "aspd": 4, "magic": 2.8, "agility": 4, "divinity": 4}
+SLOW_STATS = ("aspd", "agility", "divinity")    # grow more slowly with item level
 MATERIALS = [(1, "Wooden", (150, 105, 65)), (4, "Iron", (140, 145, 160)),
              (9, "Steel", (195, 205, 220)), (15, "Sunforged", (235, 200, 120))]  # min item level
-RARITIES = [  # name, colour, power, extra stats, scrap value
-    ("Normal", (185, 185, 190), 1.0, 0, 5),
-    ("Uncommon", (90, 215, 100), 1.2, 1, 10),
-    ("Rare", (80, 145, 255), 1.45, 2, 20),
-    ("Epic", (180, 95, 240), 1.8, 3, 40),
-    ("Royal", (255, 200, 50), 2.25, 3, 80),
-    ("Mythical", (235, 60, 60), 2.8, 4, 160),     # not dropping yet
-    ("Holy", (255, 255, 255), 3.5, 4, 320),       # not dropping yet
+RARITIES = [  # name, colour, power, 2nd chance, 3rd chance, percent chance, percent size, scrap
+    ("Normal", (185, 185, 190), 1.0, .10, .02, 0, 0, 5),
+    ("Uncommon", (90, 215, 100), 1.2, .30, .08, .06, 6, 10),
+    ("Rare", (80, 145, 255), 1.45, .55, .20, .15, 9, 20),
+    ("Epic", (180, 95, 240), 1.8, .80, .40, .25, 12, 40),
+    ("Royal", (255, 200, 50), 2.25, 1.0, .60, .35, 16, 80),
+    ("Mythical", (235, 60, 60), 2.8, 1.0, .80, .45, 21, 160),     # not dropping yet
+    ("Holy", (255, 255, 255), 3.5, 1.0, 1.0, .55, 27, 320),       # not dropping yet
 ]
-AFFIXES = {"life": 14, "dmg": 2, "armor": 4, "aspd": 5, "crit": 3, "life_pct": 5, "dmg_pct": 5}
-STAT_NAMES = {"life": "Max Life", "dmg": "Damage", "armor": "Armor", "aspd": "Atk Speed %",
-              "crit": "Crit %", "life_pct": "Max Life %", "dmg_pct": "Damage %"}
-ENEMIES = {  # hp, dmg, seconds per attack, xp, art, behaviour, scale, recolour
-    "slime":  dict(name="Moss Slime", hp=26, dmg=5, delay=2.0, xp=6, art="slime"),
-    "wolf":   dict(name="Pack Wolf", hp=18, dmg=4, delay=1.4, xp=5, art="wolf", scale=0.9),
-    "shaman": dict(name="Bog Shaman", hp=30, dmg=3, delay=2.8, xp=10, art="shaman", ai="healer"),
-    "ogre":   dict(name="Ogre Brute", hp=70, dmg=14, delay=4.0, xp=18, art="ogre", ai="heavy", scale=1.3),
-    "thorn":  dict(name="The Thorn King", hp=210, dmg=17, delay=3.4, xp=60, art="ogre", ai="heavy", scale=1.8, boss=("wolf", "wolf"),
-                   tint={"o": (90, 130, 60), "b": (80, 55, 35), "B": (55, 38, 28)}),
-    "magma":  dict(name="Magma Blob", hp=30, dmg=6, delay=2.0, xp=7, art="slime", tint={"g": (240, 120, 40), "G": (160, 50, 30)}),
-    "hound":  dict(name="Cinder Hound", hp=20, dmg=5, delay=1.2, xp=6, art="wolf", scale=0.9, tint={"s": (170, 75, 55), "S": (105, 40, 40)}),
-    "cultist": dict(name="Ash Cultist", hp=32, dmg=4, delay=2.6, xp=11, art="shaman", ai="healer", tint={"p": (210, 80, 50), "P": (130, 40, 40)}),
-    "golem":  dict(name="Basalt Golem", hp=90, dmg=16, delay=4.2, xp=20, art="ogre", ai="heavy", scale=1.35, tint={"o": (95, 85, 95), "b": (230, 110, 40)}),
-    "tyrant": dict(name="Ember Tyrant", hp=250, dmg=19, delay=3.2, xp=80, art="ogre", ai="heavy", scale=1.85, boss=("hound", "cultist"),
-                   tint={"o": (200, 70, 50), "b": (90, 30, 30), "B": (60, 20, 20)}),
-    "frost":  dict(name="Rime Slime", hp=34, dmg=6, delay=2.0, xp=8, art="slime", tint={"g": (140, 210, 245), "G": (75, 130, 190)}),
-    "snow":   dict(name="Snow Wolf", hp=23, dmg=5, delay=1.2, xp=7, art="wolf", scale=0.9, tint={"s": (225, 235, 245), "S": (150, 170, 200)}),
-    "witch":  dict(name="Ice Witch", hp=36, dmg=5, delay=2.5, xp=12, art="shaman", ai="healer", tint={"p": (90, 170, 220), "P": (50, 90, 160)}),
-    "yeti":   dict(name="Yeti", hp=100, dmg=18, delay=4.0, xp=22, art="ogre", ai="heavy", scale=1.4, tint={"o": (220, 230, 240), "b": (140, 160, 190)}),
-    "queen":  dict(name="The Frost Queen", hp=280, dmg=17, delay=2.8, xp=100, art="shaman", ai="heavy", scale=2.0, boss=("snow", "witch"),
-                   tint={"p": (180, 220, 255), "P": (80, 110, 190)}),
-    "monarch": dict(name="The Hollow Monarch", hp=420, dmg=22, delay=3.0, xp=200, art="shaman", ai="heavy", scale=2.2, boss=("golem", "witch"),
-                    tint={"p": (90, 60, 130), "P": (35, 20, 60), "y": (255, 255, 255)}),
+ABILITIES = [  # one per crown shard (placeholders): name, short, description. Once per battle.
+    ("Verdant Strike", "Strike", "A huge blow on your target: 5x damage and magic, ignores resistance."),
+    ("Ember Burst", "Burst", "Fire scorches every enemy for heavy magic damage."),
+    ("Frost Aegis", "Aegis", "Heal 35% and freeze all enemies for 3 seconds."),
+]
+def _foe(name, art, kind="grunt", **extra):
+    base = {"grunt": dict(hp=26, dmg=5, delay=2.0, xp=6), "swift": dict(hp=18, dmg=4, delay=1.4, xp=5),
+            "healer": dict(hp=30, dmg=3, delay=2.8, xp=10, ai="healer"),
+            "brute": dict(hp=70, dmg=14, delay=4.0, xp=18, ai="heavy"),
+            "tough": dict(hp=40, dmg=7, delay=2.5, xp=9)}[kind]
+    return {**base, "name": name, "art": art, **extra}
+
+
+def _boss(name, art, hp, dmg, delay, xp, summons):
+    return dict(name=name, art=art, hp=hp, dmg=dmg, delay=delay, xp=xp, ai="heavy", boss=summons)
+
+
+ENEMIES = {  # hp, dmg, seconds per attack, xp, art model, behaviour
+    # Verdant March
+    "slime": _foe("Moss Slime", "slime"), "shroom": _foe("Spore Cap", "shroom", "tough"),
+    "wolf": _foe("Pack Wolf", "wolf", "swift"), "spider": _foe("Thicket Spider", "spider", "swift"),
+    "boar": _foe("Bristle Boar", "boar", "tough"), "shaman": _foe("Bog Shaman", "shaman", "healer"),
+    "ogre": _foe("Ogre Brute", "ogre", "brute"), "treant": _foe("Gnarled Treant", "treant", "brute"),
+    "thorn": _boss("The Thorn King", "thorn", 210, 17, 3.4, 60, ("wolf", "spider")),
+    # Ember Wastes
+    "magma": _foe("Magma Blob", "magma"), "imp": _foe("Ash Imp", "imp", "swift"),
+    "scorpion": _foe("Scald Scorpion", "scorpion", "tough"), "hound": _foe("Cinder Hound", "hound", "swift"),
+    "cultist": _foe("Ash Cultist", "cultist", "healer"), "golem": _foe("Basalt Golem", "golem", "brute"),
+    "tyrant": _boss("Ember Tyrant", "tyrant", 250, 19, 3.2, 80, ("hound", "cultist")),
+    # Frostveil
+    "crystal": _foe("Living Shard", "crystal"), "snow": _foe("Rime Fox", "fox", "swift"),
+    "wisp": _foe("Frost Wisp", "wisp", "swift"), "beetle": _foe("Glacier Beetle", "beetle", "tough"),
+    "witch": _foe("Ice Witch", "witch", "healer"), "yeti": _foe("Yeti", "yeti", "brute"),
+    "queen": _boss("The Frost Queen", "queen", 280, 17, 2.8, 100, ("snow", "witch")),
+    # Ascension
+    "knight": _foe("Hollow Knight", "knight", "brute"), "seraph": _foe("Fallen Seraph", "seraph", "healer"),
+    "monarch": _boss("The Hollow Monarch", "monarch", 420, 22, 3.0, 200, ("knight", "seraph")),
+}
+MODS = {  # name: (label, colour, description)
+    "poison": ("Poison", (120, 230, 80), "Its hits poison you for 4 seconds."),
+    "armor": ("Shielded", (110, 180, 255), "Takes 25% less damage."),
+    "wither": ("Wither", (200, 110, 235), "Its hits weaken your damage by 25% for 4 seconds."),
 }
 DROP_TABLE = [  # from item level: weights for Normal, Uncommon, Rare, Epic, Royal
     (1, (100,)), (3, (90, 10)), (4, (80, 20)), (5, (70, 26, 4)), (7, (55, 33, 12)),
@@ -68,40 +114,81 @@ REGION_X = [0, 495, 930, 1380, 1600]      # map borders between regions
 SKILL_POINT_EVERY = 3                      # bonus skill point every N levels (+1 per first clear)
 SHIELD_COST = 0.15                         # Energy Shield: Max Life given up
 SHIELD_SIZE = 0.35                         # shield strength as a share of Max Life
+TIER_GATE = {3: 2, 4: 5}                   # tier: skills needed in OTHER branches (keeps builds rounded)
 SKILL_COLORS = {"Core": (190, 120, 255), "Might": (240, 95, 80), "Guard": (90, 160, 255),
-                "Tempo": (250, 205, 70), "Arcane": (80, 225, 200)}
-SKILLS = {  # id: (name, short label, branch, cost, position, needs any of, effects, description)
-    "shield": ("Energy Shield", "ES", "Core", 1, (320, 188), (), {},
+                "Tempo": (250, 205, 70), "Arcane": (80, 225, 220), "Shadow": (130, 220, 100),
+                "Divine": (255, 240, 190)}
+
+
+def _branch(branch, spots, rows):
+    """spots: positions for tier 1, 2a, 2b, 3, 4. rows: (id, name, label, effects, description)."""
+    ids = [r[0] for r in rows]
+    needs = [("shield",), (ids[0],), (ids[0],), (ids[1], ids[2]), (ids[3],)]
+    return {i: (name, label, branch, tier, spots[n], needs[n], fx, desc)
+            for n, ((i, name, label, fx, desc), tier) in enumerate(zip(rows, (1, 2, 2, 3, 4)))}
+
+
+def _spots(sx, sy):    # diagonal branch: sx, sy are -1 or 1
+    return [(320 + sx * dx, 192 + sy * dy) for dx, dy in ((38, 44), (74, 92), (110, 56), (148, 100), (194, 128))]
+
+
+def _flat(sx):         # sideways branch
+    return [(320 + sx * dx, 192 + dy) for dx, dy in ((54, 0), (104, -22), (104, 22), (156, 0), (210, 0))]
+
+
+SKILLS = {  # id: (name, short label, branch, tier, position, needs any of, effects, description)
+    "shield": ("Energy Shield", "ES", "Core", 1, (320, 192), (), {},
                "Lose 15% Max Life. Gain a shield that blocks special attacks. Refills each wave."),
-    # Might: up and right
-    "m1": ("Strong Arm", "+8", "Might", 1, (372, 146), ("shield",), {"dmg": 8}, "+8 Damage."),
-    "m2": ("Brute Force", "+20", "Might", 2, (432, 142), ("m1",), {"dmg": 20}, "+20 Damage."),
-    "m3": ("Keen Eye", "Crt", "Might", 1, (384, 94), ("m1",), {"crit": 10}, "+10% Crit chance."),
-    "m4": ("Deadly Aim", "x2+", "Might", 2, (440, 68), ("m3",), {"critx": 0.75}, "Crits deal x2.5 instead of x1.75."),
-    "m5": ("Titan Grip", "+50", "Might", 3, (498, 130), ("m2",), {"dmg": 50}, "+50 Damage."),
-    "m6": ("Executioner", "Exe", "Might", 3, (556, 90), ("m4", "m5"), {"execute": 1}, "+60% damage to enemies below 30% health."),
-    # Guard: up and left
-    "g1": ("Thick Skin", "10%", "Guard", 1, (268, 146), ("shield",), {"armor_pct": 10, "armor": 5}, "+5 Armor and +10% Armor."),
-    "g2": ("Iron Body", "HP", "Guard", 2, (208, 142), ("g1",), {"life": 120}, "+120 Max Life."),
-    "g3": ("Thorns", "Thn", "Guard", 2, (256, 94), ("g1",), {"thorns": 0.5}, "Attackers take back 50% of the damage they deal."),
-    "g4": ("Bulwark", "25%", "Guard", 2, (142, 130), ("g2",), {"armor_pct": 25}, "+25% Armor."),
-    "g5": ("Giant's Blood", "HP+", "Guard", 3, (84, 90), ("g4",), {"life_pct": 25}, "+25% Max Life."),
-    "g6": ("Second Wind", "2nd", "Guard", 3, (200, 68), ("g3", "g2"), {"wind": 1}, "Once per battle, below 30% health: heal 40%."),
-    # Tempo: down and right
-    "t1": ("Quick Hands", "Spd", "Tempo", 1, (372, 230), ("shield",), {"aspd": 10}, "+10% Attack Speed."),
-    "t2": ("Double Strike", "x2", "Tempo", 2, (434, 238), ("t1",), {"every": 3}, "Every 3rd attack hits twice."),
-    "t3": ("Frenzy", "Frz", "Tempo", 2, (388, 284), ("t1",), {"frenzy": 1}, "After a kill, +40% Attack Speed for 4 seconds."),
-    "t4": ("Cleave", "All", "Tempo", 3, (500, 214), ("t2",), {"cleave": 1}, "Every 4th attack also hits all other enemies for 60%."),
-    "t5": ("Lightning Pace", "Spd+", "Tempo", 2, (456, 316), ("t3",), {"aspd": 20}, "+20% Attack Speed."),
-    "t6": ("Flurry", "x2+", "Tempo", 3, (556, 270), ("t4", "t5"), {"every": -1}, "Every 2nd attack hits twice."),
-    # Arcane: down and left
-    "a1": ("Dense Field", "ES+", "Arcane", 1, (268, 230), ("shield",), {"shield_pct": 50}, "Energy Shield is 50% stronger."),
-    "a2": ("Feedback", "Zap", "Arcane", 2, (206, 238), ("a1",), {"feedback": 1}, "Damage your shield blocks is thrown back at the attacker, doubled."),
-    "a3": ("Recharge", "Rgn", "Arcane", 2, (252, 284), ("a1",), {"recharge": 0.05}, "Shield restores 5% of itself every second."),
-    "a4": ("Leech", "Lch", "Arcane", 3, (140, 214), ("a2",), {"leech": 0.08}, "Heal for 8% of the damage you deal."),
-    "a5": ("Pure Ward", "Free", "Arcane", 3, (184, 316), ("a3",), {"free": 1}, "Energy Shield no longer costs any Max Life."),
-    "a6": ("Aegis", "ES++", "Arcane", 3, (84, 270), ("a4", "a5"), {"shield_pct": 100}, "Energy Shield is another 100% stronger."),
+    **_branch("Might", _flat(1), [
+        ("m1", "Strong Arm", "+8", {"dmg": 8}, "+8 Damage."),
+        ("m2", "Brute Force", "20%", {"dmg_pct": 20}, "+20% Damage."),
+        ("m3", "Bloodrage", "Rag", {"rage": .35}, "+35% damage while below half health."),
+        ("m4", "Titan Grip", "+50", {"dmg": 50}, "+50 Damage."),
+        ("m5", "Executioner", "Exe", {"execute": .6}, "+60% damage to enemies below 30% health.")]),
+    **_branch("Guard", _flat(-1), [
+        ("g1", "Thick Skin", "Arm", {"armor": 5, "armor_pct": 12}, "+5 Armor and +12% Armor."),
+        ("g2", "Iron Body", "HP", {"life_pct": 18}, "+18% Max Life."),
+        ("g3", "Thorns", "Thn", {"thorns": .5}, "Attackers take back 50% of the damage they deal you."),
+        ("g4", "Regrowth", "Rgn", {"regen": .02}, "Restore 2% of Max Life every second."),
+        ("g5", "Undying", "Und", {"undying": .4}, "Once per battle, survive a fatal blow and heal to 40%.")]),
+    **_branch("Tempo", _spots(1, -1), [
+        ("t1", "Quick Hands", "Spd", {"aspd_pct": 10}, "+10% Attack Speed."),
+        ("t2", "Double Strike", "x2", {"every": 3}, "Every 3rd attack hits twice."),
+        ("t3", "Opening Rush", "1st", {"opening": .6}, "+60% Attack Speed for the first 4 seconds of each wave."),
+        ("t4", "Cleave", "All", {"cleave": .6}, "Every 4th attack also hits all other enemies for 60%."),
+        ("t5", "Flurry", "x2+", {"flurry": 1, "aspd_pct": 8}, "+8% Attack Speed. Every 2nd attack hits twice.")]),
+    **_branch("Arcane", _spots(-1, -1), [
+        ("a1", "Spark", "Mag", {"magic": 10, "magic_pct": 10}, "+10 Magic and +10% Magic."),
+        ("a2", "Dense Field", "ES+", {"shield_pct": 60}, "Energy Shield is 60% stronger."),
+        ("a3", "Spellbreaker", "Brk", {"breaker": .6, "magic_pct": 10}, "+10% Magic. Magic hits healers even harder."),
+        ("a4", "Chain Spark", "Arc", {"splash": .4}, "40% of your magic damage arcs to the other enemies."),
+        ("a5", "Fireball", "Fire", {"fireball": 5}, "Every 5 seconds, a fireball burns all enemies.")]),
+    **_branch("Shadow", _spots(1, 1), [
+        ("s1", "Light Feet", "Agi", {"agility": 12, "agility_pct": 10}, "+12 Agility and +10% Agility."),
+        ("s2", "Riposte", "Rip", {"riposte": 1}, "When you dodge, strike back instantly."),
+        ("s3", "Evasion", "Eva", {"dodge": .07}, "+7% dodge chance."),
+        ("s4", "Shadow Step", "Stp", {"step": 2}, "Automatically dodge the first 2 attacks of each wave."),
+        ("s5", "Phantom", "Pha", {"phantom": 1.5}, "After a dodge, your next attack deals +150% damage.")]),
+    **_branch("Divine", _spots(-1, 1), [
+        ("d1", "Blessing", "Div", {"divinity": 12, "divinity_pct": 10}, "+12 Divinity and +10% Divinity."),
+        ("d2", "Fortune", "Frt", {"scrap": .3}, "Scrapping gives 30% more forge progress."),
+        ("d3", "Radiance", "Rad", {"radiance": .08}, "Heal 8% of Max Life whenever an enemy dies."),
+        ("d4", "Holy Smite", "Smt", {"smite": 1.2, "crit": 5}, "+5% Crit. Crits add holy damage equal to 120% of Damage."),
+        ("d5", "Miracle", "Mir", {"loot": .3, "critx": .75}, "Crits deal x2.5 and you find 30% more loot.")]),
 }
+FORGE_FIRST = [("items", "chest", "5 Chestplates"), ("orb", None, "A Dim Orb")]
+FORGE_REWARDS = [  # kind, argument, label, weight
+    ("items", "weapon", "5 Weapons", 2), ("items", "shield", "5 Shields", 2),
+    ("items", "chest", "5 Chestplates", 2), ("items", "gloves", "5 Gloves", 2),
+    ("items", "ring", "5 Rings", 2), ("items", "amulet", "5 Amulets", 2),
+    ("items", "orb", "5 Orbs", 2), ("items", "relic", "5 Relics", 2),
+    ("attr", 2, "2 Attribute Points", 5), ("skill", 1, "1 Skill Point", 5),
+    ("cache", None, "Royal Cache: 1 rare find", 3),
+    ("elixir", "life_pct", "Elixir of Vigor: +4% Life forever", 1),
+    ("elixir", "dmg_pct", "Elixir of Might: +4% Damage forever", 1),
+    ("elixir", "armor_pct", "Elixir of Stone: +4% Armor forever", 1),
+    ("elixir", "aspd_pct", "Elixir of Haste: +4% Speed forever", 1),
+]
 REGIONS = [  # name, sky top, sky low, ground, ground far, story
     ("Verdant March", (55, 75, 135), (120, 180, 210), (70, 135, 75), (45, 90, 62), "The first shard sleeps beneath the Thorn King's roots."),
     ("Ember Wastes", (80, 35, 60), (225, 120, 80), (150, 90, 60), (100, 55, 50), "Ash falls where the Tyrant hoards the second shard."),
@@ -111,32 +198,27 @@ REGIONS = [  # name, sky top, sky low, ground, ground far, story
 # id: name, region, map position, enemy power multiplier, item level, required node, waves
 NODES = [
     ("Training Yard", 0, (45, 150), 0.7, 1, None, [["slime"], ["slime", "slime"]]),
-    ("Mossy Gate", 0, (115, 110), 1.3, 2, None, [["slime", "slime"], ["wolf", "wolf", "wolf"], ["ogre", "slime"]]),
-    ("Wolf Run", 0, (190, 150), 1.94, 3, 1, [["wolf", "wolf"], ["wolf", "wolf", "wolf"], ["wolf", "shaman", "wolf"]]),
-    ("Bog Hollow", 0, (265, 105), 2.69, 4, 2, [["slime", "shaman"], ["shaman", "slime", "slime"], ["ogre", "shaman"]]),
-    ("Ogre Bridge", 0, (350, 140), 3.69, 5, 3, [["ogre"], ["wolf", "ogre", "wolf"], ["ogre", "shaman", "ogre"]]),
-    ("Thorn Throne", 0, (435, 100), 4.52, 6, 4, [["wolf", "shaman", "wolf"], ["thorn"]]),
-    ("Cinder Pass", 1, (550, 140), 6.29, 7, 5, [["magma", "magma"], ["hound", "hound", "hound"], ["golem", "magma"]]),
-    ("Ash Chapel", 1, (625, 95), 8.1, 8, 6, [["cultist", "magma"], ["hound", "cultist", "hound"], ["cultist", "golem", "cultist"]]),
-    ("Lava Ford", 1, (700, 150), 10.3, 9, 7, [["magma", "magma", "magma"], ["golem", "hound"], ["golem", "cultist", "magma"]]),
-    ("Obsidian Gate", 1, (785, 110), 12.9, 10, 8, [["hound", "hound", "hound"], ["golem", "cultist"], ["golem", "cultist", "golem"]]),
-    ("Tyrant's Forge", 1, (865, 126), 14.9, 11, 9, [["hound", "cultist", "hound"], ["tyrant"]]),
-    ("White Road", 2, (985, 110), 19.0, 12, 10, [["frost", "frost"], ["snow", "snow", "snow"], ["yeti", "frost"]]),
-    ("Glass Lake", 2, (1060, 150), 23.4, 13, 11, [["witch", "frost"], ["snow", "witch", "snow"], ["witch", "yeti", "witch"]]),
-    ("Howling Peak", 2, (1140, 95), 28.4, 14, 12, [["snow", "snow", "snow"], ["yeti", "snow"], ["yeti", "witch", "snow"]]),
-    ("Rime Keep", 2, (1220, 135), 31.0, 15, 13, [["frost", "witch", "frost"], ["yeti", "witch"], ["yeti", "witch", "yeti"]]),
-    ("Frozen Court", 2, (1300, 105), 34.8, 16, 14, [["snow", "witch", "snow"], ["queen"]]),
-    ("The Sky Throne", 3, (1490, 85), 30.0, 19, 15, [["golem", "witch", "golem"], ["thorn"], ["tyrant"], ["monarch"]]),
+    ("Mossy Gate", 0, (115, 110), 1.3, 2, None, [["slime", "shroom"], ["wolf", "wolf", "wolf", "+poison"], ["boar", "slime"]]),
+    ("Wolf Run", 0, (190, 150), 2.0, 3, 1, [["wolf", "spider", "+poison"], ["wolf", "boar", "spider"], ["wolf", "shaman", "wolf", "+poison"]]),
+    ("Bog Hollow", 0, (265, 105), 2.81, 4, 2, [["shroom", "shaman", "+armor"], ["spider", "slime", "spider", "+poison"], ["treant", "shaman", "+armor"]]),
+    ("Ogre Bridge", 0, (350, 140), 3.91, 5, 3, [["ogre", "+armor"], ["boar", "ogre", "spider", "+poison", "+armor", "+wither"], ["ogre", "shaman", "treant", "+poison"]]),
+    ("Thorn Throne", 0, (435, 100), 4.86, 6, 4, [["wolf", "shaman", "spider", "+poison"], ["thorn:poison"]]),
+    ("Cinder Pass", 1, (550, 140), 6.86, 7, 5, [["magma", "imp"], ["hound", "hound", "hound", "+wither"], ["golem", "scorpion", "+poison"]]),
+    ("Ash Chapel", 1, (625, 95), 8.95, 8, 6, [["cultist", "magma", "+wither"], ["imp", "cultist", "imp", "+poison"], ["cultist", "golem", "scorpion", "+armor"]]),
+    ("Lava Ford", 1, (700, 150), 11.54, 9, 7, [["scorpion", "scorpion", "magma", "+poison"], ["golem", "hound", "+armor"], ["golem", "cultist", "imp", "+wither"]]),
+    ("Obsidian Gate", 1, (785, 110), 14.45, 10, 8, [["hound", "imp", "hound", "+poison", "+wither"], ["golem", "cultist", "+armor"], ["scorpion", "golem", "cultist", "+poison", "+armor", "+wither"]]),
+    ("Tyrant's Forge", 1, (865, 126), 16.69, 11, 9, [["hound", "cultist", "imp", "+wither"], ["tyrant:wither"]]),
+    ("White Road", 2, (985, 110), 21.28, 12, 10, [["crystal", "beetle", "+armor"], ["snow", "snow", "snow", "+poison"], ["yeti", "wisp", "+wither"]]),
+    ("Glass Lake", 2, (1060, 150), 26.21, 13, 11, [["witch", "crystal"], ["snow", "witch", "wisp", "+wither", "+poison"], ["witch", "yeti", "beetle", "+armor"]]),
+    ("Howling Peak", 2, (1140, 95), 31.81, 14, 12, [["beetle", "snow", "beetle", "+armor", "+poison"], ["yeti", "wisp", "+wither"], ["yeti", "witch", "snow", "+poison", "+wither"]]),
+    ("Rime Keep", 2, (1220, 135), 34.72, 15, 13, [["crystal", "witch", "wisp", "+armor", "+wither"], ["yeti", "witch", "+poison"], ["yeti", "witch", "beetle", "+poison", "+armor", "+wither"]]),
+    ("Frozen Court", 2, (1300, 105), 38.98, 16, 14, [["snow", "witch", "wisp", "+wither"], ["queen:armor"]]),
+    ("The Sky Throne", 3, (1490, 85), 33.6, 19, 15, [["knight", "seraph", "knight", "+armor", "+poison"], ["thorn:poison"], ["tyrant:wither"], ["monarch:armor:wither"]]),
 ]
 SHARD_NODES = {5: 0, 10: 1, 15: 2}   # node id -> crown shard
 SHARD_COLORS = [(80, 220, 120), (240, 90, 60), (110, 180, 255)]
 FINAL_NODE = 16
 MAP_W = 1600
-FORGE_REWARDS = [  # kind, argument, label, weight
-    ("items", "armor", "5 Chestplates", 3), ("items", "weapon", "5 Weapons", 2),
-    ("items", "offhand", "5 Shields", 2), ("items", "ring", "5 Rings", 2),
-    ("attr", 1, "1 Attribute Point", 4), ("skill", 1, "1 Skill Point", 3),
-]
 LOOK_OPTIONS = {  # label: list of (name, colour)
     "Hair": [("Brown", (110, 70, 40)), ("Black", (40, 32, 40)), ("Blond", (235, 200, 100)),
              ("Red", (180, 65, 40)), ("White", (225, 225, 230)), ("Blue", (70, 100, 190))],
@@ -158,20 +240,6 @@ PAL = {"k": (20, 16, 28), "g": (92, 180, 90), "G": (52, 118, 70), "w": (240, 240
        "s": (150, 155, 170), "S": (90, 94, 115), "b": (150, 100, 60), "B": (95, 62, 45),
        "r": (200, 60, 60), "y": (250, 205, 70), "p": (140, 90, 180),
        "P": (85, 55, 120), "f": (232, 180, 140), "o": (170, 140, 90)}
-SPRITES = {
-    "slime": ["................", "................", "......kkkk......", "....kkggggkk....",
-              "...kgwwggggggk..", "..kgwggggggggGk.", "..kggkkgggkkgGk.", ".kgggkkgggkkggGk",
-              ".kggggggggggggGk", ".kGggggkkkgggGGk", "..kGGGGGGGGGGGk.", "...kkkkkkkkkkk.."],
-    "wolf": ["................", ".kk.............", ".ksk..kk........", ".ksskksk........",
-             ".ksssssk......kk", "kssrssskkkkkkksk", "kssssssssssssSk.", ".kwwksssssssssk.",
-             "..kkksSSSSSssSk.", "....kSk.kSkkSSk.", "....kSk.kSk.kSk.", "....kk..kk..kk.."],
-    "shaman": ["......kkk.....y.", ".....kPPPk...yyy", "....kPpppPk...y.", "...kPpppppPk..b.",
-               "...kpkkkkkpk..b.", "...kpkykykpk..b.", "...kpkkkkkpk.kfb", "..kPpppppppPkkb.",
-               "..kppPppppPppkb.", ".kpppPppppPpp.b.", ".kPPPPPPPPPPPkb.", ".kkkkkkkkkkkkkb."],
-    "ogre": ["....kkkkkk......", "...kooooook.....", "..kokkookkok..kk", "..koryooryok.kBk",
-             "..koooooooook.kbk", ".kkowkkkkwokkkbk", "kooookkkkoooobk.", "koBooooooooBoook",
-             "kook.bBBBBbkkook", ".kk.kBBBBBBk.kk.", "....kook.kook...", "...kkkk..kkkk..."],
-}
 GLYPHS = {
     "T": "11111 00100 00100 00100 00100 00100 00100", "H": "10001 10001 10001 11111 10001 10001 10001",
     "E": "11111 10000 10000 11110 10000 10000 11111", "R": "11110 10001 10001 11110 10100 10010 10001",
@@ -186,18 +254,203 @@ def shade(c, d):
     return tuple(max(0, min(255, v + d)) for v in c)
 
 
+def outline(s, flash=False):
+    mask = pygame.mask.from_surface(s)
+    out = pygame.Surface(s.get_size(), pygame.SRCALPHA)
+    edge = mask.to_surface(setcolor=PAL["k"], unsetcolor=(0, 0, 0, 0))
+    for d in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+        out.blit(edge, d)
+    out.blit(s, (0, 0))
+    if flash:
+        out = pygame.mask.from_surface(out).to_surface(setcolor=(255, 255, 255), unsetcolor=(0, 0, 0, 0))
+    return out
+
+
+def draw_model(art):
+    """One small procedural pixel model per enemy, facing left. Swap for sprite sheets here."""
+    boss = art in ("thorn", "tyrant", "queen", "monarch")
+    s = pygame.Surface((42, 38) if boss else (24, 20), pygame.SRCALPHA)
+
+    def R(c, x, y, w=1, h=1): pygame.draw.rect(s, c, (x, y, w, h))
+    def E(c, x, y, w, h): pygame.draw.ellipse(s, c, (x, y, w, h))
+    def P(c, *pts): pygame.draw.polygon(s, c, pts)
+    def L(c, a, b, w=1): pygame.draw.line(s, c, a, b, w)
+    def eyes(c, x, y, gap=4, size=2):
+        R(c, x, y, size, size)
+        R(c, x + gap, y, size, size)
+    white, black, gold = (245, 245, 235), PAL["k"], (250, 205, 70)
+    if art in ("slime", "magma"):
+        a, b, hi = ((92, 180, 90), (52, 118, 70), (180, 240, 150)) if art == "slime" else ((240, 120, 40), (150, 45, 30), (255, 220, 90))
+        E(b, 2, 6, 20, 13); E(a, 3, 6, 17, 11); R(hi, 6, 8, 4, 2); eyes(black, 7, 11, 6)
+        R(black, 10, 15, 4, 1)
+        if art == "magma":
+            P(a, (8, 7), (11, 1), (13, 7)); R(hi, 15, 12, 3, 1); R(hi, 5, 15, 2, 1)
+        else:
+            L((60, 140, 60), (13, 6), (16, 2)); E((150, 220, 90), 15, 0, 5, 3)
+    elif art == "shroom":
+        R((225, 205, 170), 7, 10, 10, 8); R((190, 165, 130), 14, 10, 3, 8)
+        E((190, 55, 60), 1, 1, 22, 13); R((0, 0, 0, 0), 0, 11, 24, 3); R((120, 35, 50), 2, 9, 20, 2)
+        for x, y in ((5, 4), (12, 2), (17, 6), (9, 7)): R(white, x, y, 3, 2)
+        eyes(black, 8, 12); R((120, 80, 60), 6, 18, 4, 2); R((120, 80, 60), 14, 18, 4, 2)
+    elif art in ("wolf", "hound", "fox"):
+        a, b, eye = {"wolf": ((150, 155, 170), (90, 94, 115), (230, 70, 70)),
+                     "hound": ((150, 60, 50), (85, 32, 38), (255, 220, 60)),
+                     "fox": ((228, 238, 248), (140, 170, 210), (60, 130, 255))}[art]
+        E(a, 6, 7, 14, 8); P(a, (1, 9), (5, 5), (10, 6), (10, 12), (4, 12)); P(b, (4, 6), (5, 1), (7, 5)); P(a, (7, 6), (10, 1), (11, 7))
+        for x in (7, 10, 15, 18): R(b if x in (10, 18) else a, x, 13, 2, 6)
+        R(eye, 5, 7, 2, 1); R(black, 1, 9, 2, 2); R(white, 3, 12, 1, 2); L(b, (8, 14), (18, 14))
+        if art == "wolf": P(b, (18, 9), (23, 6), (21, 12))
+        if art == "hound":
+            for x in (9, 12, 15): P((255, 150, 40), (x, 8), (x + 2, 2), (x + 4, 8)); R((255, 230, 90), x + 2, 5, 1, 3)
+            P((255, 150, 40), (19, 10), (23, 3), (22, 11))
+        if art == "fox":
+            E(a, 16, 3, 8, 10); R(b, 19, 3, 4, 3)
+            for x in (11, 14): P((150, 220, 255), (x, 8), (x + 1, 4), (x + 3, 8))
+    elif art == "spider":
+        for dx in (2, 5, 17, 20):
+            L((55, 40, 60), (12, 11), (dx, 6), 1); L((55, 40, 60), (dx, 6), (dx - 2 if dx < 12 else dx + 2, 18), 2)
+        E((85, 55, 100), 9, 5, 13, 12); E((60, 40, 75), 4, 9, 10, 9); P((200, 230, 80), (14, 7), (17, 10), (14, 13), (12, 10))
+        for x, y in ((5, 11), (8, 11), (6, 14), (9, 14)): R((255, 70, 70), x, y, 2, 1)
+        R(white, 5, 17, 1, 2); R(white, 9, 17, 1, 2)
+    elif art == "boar":
+        E((130, 85, 60), 5, 5, 17, 12); E((105, 65, 50), 1, 8, 10, 9); R((215, 150, 130), 0, 12, 3, 4)
+        for x in range(8, 20, 3): P((70, 40, 35), (x, 7), (x + 1, 2), (x + 3, 7))
+        P(white, (3, 15), (2, 10), (5, 15)); R((255, 220, 80), 5, 10, 2, 1); P((105, 65, 50), (7, 9), (9, 5), (11, 9))
+        for x in (6, 10, 15, 19): R((80, 50, 40), x, 15, 2, 5)
+    elif art in ("shaman", "cultist", "witch"):
+        a, b, eye = {"shaman": ((110, 130, 75), (70, 85, 55), gold), "cultist": ((190, 65, 50), (110, 35, 40), (255, 240, 120)),
+                     "witch": ((100, 170, 220), (55, 95, 160), white)}[art]
+        P(a, (11, 3), (18, 18), (4, 18)); P(b, (13, 7), (18, 18), (13, 18))
+        E(a, 6, 2, 11, 10); E(black, 7, 5, 8, 6); eyes(eye, 8, 7, 4, 1); R(gold, 8, 14, 7, 1)
+        L((130, 90, 55), (3, 4), (3, 19), 1)
+        if art == "shaman":
+            E((230, 225, 200), 1, 1, 5, 5); R(black, 2, 3); R(black, 4, 3); P((80, 190, 90), (14, 3), (19, 0), (17, 6))
+        elif art == "cultist":
+            P(a, (8, 4), (12, 0), (15, 4)); P((255, 150, 40), (1, 5), (3, 0), (5, 5)); R((255, 230, 90), 3, 3, 1, 2)
+        else:
+            P(b, (4, 5), (19, 5), (19, 6), (4, 6)); P(b, (8, 5), (14, 0), (15, 5)); P((190, 240, 255), (3, 0), (5, 3), (3, 6), (1, 3))
+    elif art in ("ogre", "yeti"):
+        a, b = ((170, 140, 90), (120, 95, 65)) if art == "ogre" else ((232, 240, 248), (155, 180, 210))
+        E(a, 5, 6, 15, 12); E(a, 6, 0, 11, 9); E(a, 1, 7, 7, 10); E(b, 17, 7, 6, 10)
+        R(b, 7, 17, 4, 3); R(b, 14, 17, 4, 3); eyes((220, 50, 40), 8, 3, 4); R(black, 8, 6, 7, 2); R(white, 9, 6); R(white, 13, 7)
+        if art == "ogre":
+            R((100, 65, 45), 7, 13, 11, 4); L((120, 80, 50), (21, 14), (21, 3), 2); E((100, 65, 45), 18, 0, 6, 7)
+            R(gold, 11, 13, 3, 2)
+        else:
+            P((120, 200, 255), (6, 2), (3, 0), (8, 1)); P((120, 200, 255), (16, 2), (20, 0), (14, 1))
+            E((120, 150, 195), 7, 2, 9, 6); eyes((255, 80, 60), 8, 3, 4); R(white, 9, 6, 1, 2); R(white, 13, 6, 1, 2)
+            for x in (6, 9, 13, 16): R(b, x, 14, 1, 3)
+    elif art == "treant":
+        R((110, 78, 50), 7, 7, 10, 11); R((85, 60, 40), 13, 7, 4, 11)
+        for a, b in (((7, 11), (1, 7)), ((17, 10), (22, 5)), ((8, 17), (3, 19)), ((15, 17), (21, 19))): L((110, 78, 50), a, b, 3)
+        for x, y in ((3, 0), (9, 0), (14, 2), (0, 3), (19, 1)): E((60, 140, 65), x, y, 7, 6); R((120, 200, 90), x + 2, y + 1, 2, 1)
+        eyes((255, 200, 50), 8, 10); R(black, 9, 14, 5, 2)
+    elif art == "imp":
+        P((120, 40, 50), (13, 9), (23, 2), (21, 9), (23, 13), (16, 12)); E((215, 75, 55), 6, 8, 10, 9); E((215, 75, 55), 4, 2, 11, 9)
+        P(gold, (5, 4), (3, 0), (8, 3)); P(gold, (12, 3), (16, 0), (14, 5)); eyes(gold, 6, 5, 4); R(white, 7, 8, 4, 1)
+        for x in (7, 13): R((150, 45, 45), x, 15, 2, 5)
+        L((150, 45, 45), (15, 14), (21, 17)); P((150, 45, 45), (21, 15), (23, 18), (20, 19))
+    elif art == "scorpion":
+        a, b = (205, 110, 45), (135, 60, 35)
+        E(a, 6, 11, 13, 7)
+        for x in (8, 11, 14, 17): L(b, (x, 15), (x - 2, 19), 1); L(b, (x, 15), (x + 2, 19), 1)
+        for x, y in ((17, 10), (19, 7), (18, 4), (15, 2)): E(a, x, y, 5, 5)
+        P((255, 230, 90), (15, 3), (11, 6), (16, 6))
+        E(a, 0, 6, 7, 6); R(black, 0, 8, 3, 1); L(b, (4, 11), (8, 14), 2); eyes((20, 10, 10), 8, 12, 3, 1)
+    elif art == "golem":
+        a, b, glow = (105, 95, 108), (70, 62, 78), (255, 130, 40)
+        P(a, (5, 7), (11, 5), (19, 7), (18, 16), (7, 16)); R(a, 8, 1, 8, 6); R(a, 1, 7, 5, 11); R(b, 19, 7, 4, 11)
+        R(b, 7, 16, 4, 4); R(b, 14, 16, 4, 4); eyes(glow, 9, 3, 4); L(glow, (9, 8), (13, 12)); L(glow, (13, 12), (11, 15)); L(glow, (13, 12), (17, 10)); L(glow, (2, 10), (4, 15))
+    elif art == "crystal":
+        a, b, hi = (120, 200, 245), (70, 125, 195), (225, 250, 255)
+        P(a, (12, 0), (18, 9), (12, 19), (6, 9)); P(b, (12, 0), (18, 9), (12, 19)); P(a, (4, 8), (7, 14), (3, 19), (0, 13)); P(b, (20, 7), (23, 14), (19, 19), (17, 12))
+        L(hi, (11, 2), (8, 8)); eyes(black, 9, 8, 4); R(hi, 10, 13, 4, 1)
+    elif art == "wisp":
+        a = (150, 225, 255)
+        P(a, (7, 9), (12, 0), (14, 5), (18, 2), (18, 11)); E(a, 5, 5, 14, 11)
+        P((90, 170, 230), (8, 14), (17, 13), (23, 19), (13, 17)); E((230, 250, 255), 7, 8, 9, 7); eyes((30, 60, 120), 8, 10, 4)
+        for x, y in ((2, 4), (21, 7), (3, 16)): R((230, 250, 255), x, y, 2, 2)
+    elif art == "beetle":
+        a, b = (70, 135, 185), (40, 80, 125)
+        E(a, 5, 4, 18, 13); L(b, (14, 4), (14, 16)); R((190, 235, 255), 8, 6, 4, 2); R((190, 235, 255), 17, 7, 3, 1)
+        E(b, 1, 9, 9, 8); P((200, 240, 255), (3, 10), (0, 2), (6, 8)); R((255, 220, 80), 3, 12, 2, 2)
+        for x in (6, 11, 16, 20): L(b, (x, 15), (x - 1, 19), 2)
+    elif art == "knight":
+        a, b = (120, 110, 150), (75, 65, 105)
+        R(a, 7, 7, 10, 9); R(b, 13, 7, 4, 9); R(a, 8, 1, 8, 7); R(black, 8, 4, 7, 2); eyes((200, 120, 255), 9, 4, 3, 1)
+        P((180, 60, 90), (12, 1), (18, 0), (15, 4)); R(b, 8, 16, 3, 4); R(b, 13, 16, 3, 4)
+        P((160, 150, 190), (1, 7), (7, 7), (7, 14), (4, 17), (1, 14)); R(gold, 3, 9, 2, 5); L(white, (20, 15), (20, 1), 2); R(gold, 18, 13, 5, 1)
+    elif art == "seraph":
+        for sx in (1, -1):
+            for k in range(3):
+                x = 12 + sx * (3 + k * 3)
+                P((225, 215, 245) if k % 2 else (180, 160, 215), (12, 8), (x, 1 + k * 3), (x + sx * 2, 12 + k * 2))
+        P((245, 240, 225), (12, 6), (16, 18), (8, 18)); E((245, 215, 190), 9, 2, 7, 7); eyes((120, 60, 200), 10, 5, 3, 1); E(gold, 8, 0, 9, 2)
+    elif art == "thorn":
+        a, b, leaf = (105, 75, 48), (70, 48, 35), (70, 140, 60)
+        for x, y in ((3, 8), (31, 8), (0, 15), (34, 15)): E(leaf, x, y, 9, 8)
+        P(a, (12, 12), (30, 12), (33, 31), (9, 31)); P(b, (23, 12), (30, 12), (33, 31), (24, 31))
+        for q, r in (((13, 16), (3, 23)), ((29, 16), (38, 23)), ((13, 30), (5, 37)), ((29, 30), (36, 37)), ((21, 30), (21, 37))): L(a, q, r, 4)
+        for q, r in (((4, 22), (1, 28)), ((4, 22), (6, 28)), ((37, 22), (40, 28)), ((37, 22), (35, 28))): L(b, q, r, 2)
+        E(a, 13, 5, 16, 13); P(gold, (14, 8), (13, 0), (18, 4), (21, 0), (24, 4), (29, 0), (28, 8)); R((220, 60, 80), 20, 5, 3, 2)
+        eyes((255, 215, 40), 16, 10, 7, 3); L(black, (15, 8), (20, 10)); L(black, (27, 8), (22, 10)); P(black, (17, 15), (19, 17), (21, 15), (23, 17), (25, 15), (23, 19), (19, 19))
+        P(leaf, (15, 17), (21, 28), (27, 17), (21, 21))
+        for x, y in ((10, 20), (31, 21), (14, 27), (27, 26)): P((210, 200, 150), (x, y), (x + 2, y - 3), (x + 3, y + 1))
+    elif art == "tyrant":
+        a, b, glow = (195, 62, 45), (115, 32, 36), (255, 170, 40)
+        P(b, (14, 14), (0, 3), (3, 15), (0, 24), (13, 22)); P(b, (28, 14), (41, 3), (38, 15), (41, 24), (29, 22))
+        P(a, (10, 14), (32, 14), (28, 28), (14, 28)); E(a, 4, 13, 11, 11); E(a, 27, 13, 11, 11); R(a, 4, 20, 6, 11); R(a, 32, 20, 6, 11)
+        for x in (4, 32): R(black, x, 31, 6, 2); R(gold, x, 25, 6, 2)
+        R((60, 40, 50), 13, 26, 16, 6); R(gold, 19, 26, 4, 4); R(b, 14, 31, 5, 7); R(b, 23, 31, 5, 7)
+        E(a, 13, 3, 16, 14); P((235, 225, 190), (14, 7), (7, 0), (12, 11)); P((235, 225, 190), (28, 7), (35, 0), (30, 11))
+        eyes(glow, 16, 8, 7, 3); L(black, (15, 6), (20, 8)); L(black, (27, 6), (22, 8)); R(black, 17, 13, 9, 3)
+        for x in (17, 20, 24): R(white, x, 13, 1, 2)
+        L(glow, (17, 18), (21, 23)); L(glow, (21, 23), (26, 18)); R((255, 235, 120), 20, 20, 3, 3)
+    elif art == "queen":
+        a, b, ice = (180, 220, 255), (85, 115, 190), (225, 248, 255)
+        P(b, (21, 10), (39, 36), (3, 36)); P(a, (21, 12), (31, 36), (11, 36))
+        for x in (13, 21, 29): P(ice, (x, 24), (x + 2, 30), (x, 35), (x - 2, 30))
+        R(ice, 14, 20, 14, 2); L(a, (16, 17), (7, 24), 3); L(a, (26, 17), (35, 22), 3)
+        E((205, 225, 250), 13, 5, 16, 15); E((240, 225, 235), 15, 8, 12, 11); eyes((40, 110, 255), 17, 12, 6, 2); R((90, 90, 180), 19, 16, 5, 1)
+        for x, h in ((13, 5), (17, 2), (21, 0), (25, 2), (29, 5)): P(ice, (x - 2, 8), (x, h), (x + 2, 8))
+        R(gold, 15, 7, 13, 2); R((80, 160, 255), 20, 6, 3, 3)
+        L((150, 160, 210), (5, 6), (5, 36), 2); P(ice, (5, 0), (9, 5), (5, 11), (1, 5)); R((80, 160, 255), 4, 4, 3, 3)
+    elif art == "monarch":
+        a, b, glow = (88, 60, 130), (38, 22, 62), (225, 160, 255)
+        P(b, (21, 8), (41, 37), (32, 32), (26, 37), (21, 31), (15, 37), (9, 32), (1, 37))
+        P(a, (13, 14), (29, 14), (27, 29), (15, 29)); E(gold, 8, 12, 9, 7); E(gold, 25, 12, 9, 7)
+        R(black, 20, 18, 3, 8); R(glow, 20, 20, 3, 3); R(gold, 15, 27, 12, 2)
+        E(a, 13, 3, 16, 14); E(black, 15, 6, 12, 10); eyes(glow, 17, 9, 6, 2); R(white, 19, 13, 5, 1)
+        P(gold, (13, 7), (11, 0), (17, 4), (21, 0), (25, 4), (31, 0), (29, 7))
+        for x, c in ((16, SHARD_COLORS[0]), (20, SHARD_COLORS[1]), (24, SHARD_COLORS[2])): R(c, x, 4, 2, 2)
+        L(a, (13, 18), (5, 24), 3); L(a, (29, 18), (36, 23), 3); L(white, (37, 34), (37, 5), 2); R(gold, 34, 27, 7, 2)
+        for x, y in ((3, 8), (38, 2), (6, 17)): R(glow, x, y, 2, 2)
+    return s
+
+
 def enemy_sprite(kind, scale, flash=False):
     key = ("enemy", kind, round(scale, 2), flash)
     if key not in _cache:
-        d = ENEMIES[kind]
-        rows, pal = SPRITES[d["art"]], {**PAL, **d.get("tint", {})}
-        s = pygame.Surface((max(map(len, rows)), len(rows)), pygame.SRCALPHA)
-        for y, row in enumerate(rows):
-            for x, c in enumerate(row):
-                if c in pal:
-                    s.set_at((x, y), (255, 255, 255) if flash else pal[c])
+        s = outline(draw_model(ENEMIES[kind]["art"]), flash)
         _cache[key] = pygame.transform.scale(s, (int(s.get_width() * scale), int(s.get_height() * scale)))
     return _cache[key]
+
+
+def mod_icon(s, x, y, mod):
+    """11x11 status badge centred on x, y."""
+    c = MODS[mod][1]
+    pygame.draw.circle(s, (20, 16, 28), (x, y), 7)
+    pygame.draw.circle(s, c, (x, y), 7, 1)
+    if mod == "poison":
+        pygame.draw.polygon(s, c, [(x, y - 5), (x + 3, y + 1), (x - 3, y + 1)])
+        pygame.draw.circle(s, c, (x, y + 2), 3)
+        s.fill((240, 255, 220), (x - 2, y + 1, 1, 2))
+    elif mod == "armor":
+        pygame.draw.polygon(s, c, [(x - 4, y - 4), (x + 4, y - 4), (x + 3, y + 1), (x, y + 5), (x - 3, y + 1)])
+        s.fill((235, 248, 255), (x, y - 3, 1, 6))
+    else:                      # wither: falling arrow
+        s.fill(c, (x - 1, y - 5, 3, 5))
+        pygame.draw.polygon(s, c, [(x - 4, y), (x + 4, y), (x, y + 5)])
 
 
 def material(level):
@@ -216,32 +469,68 @@ def hero_sprite(look, gear, scale, flash=False):
 
     def r(c, x, y, w=1, h=1):
         pygame.draw.rect(s, c, (x, y, w, h))
+
+    def mat(slot):
+        return material(gear[slot]["ilvl"])[2]
     for x in (9, 14):
         r(col["Pants"], x, 20, 3, 5)
+        r(shade(col["Pants"], 22), x, 20, 1, 5)
         r(boot, x, 25, 4, 2)
+        r(shade(boot, 30), x, 25, 4, 1)
     r(shade(col["Pants"], -25), 9, 19, 8, 2)
     r(col["Shirt"], 8, 12, 10, 8)
+    r(shade(col["Shirt"], 25), 9, 12, 2, 7)
     r(shade(col["Shirt"], -30), 8, 18, 10, 1)
     for x in (6, 18):
         r(col["Shirt"], x, 13, 2, 4)
         r(skin, x, 17, 2, 3)
-    armor = gear.get("armor")
-    if armor:
-        m = material(armor["ilvl"])[2]
+    if gear.get("chest"):
+        m = mat("chest")
         r(m, 8, 12, 10, 7)
         r(shade(m, 35), 9, 13, 2, 5)
+        r(shade(m, -35), 16, 13, 2, 5)
         r(fav, 8, 18, 10, 1)
         r(fav, 12, 13, 2, 4)
-        if armor["kind"] != "Jerkin":
+        if gear["chest"]["kind"] != "Jerkin":
             r(m, 6, 12, 3, 3)
             r(m, 17, 12, 3, 3)
         for x in (6, 8, 17, 19):          # bristles in favourite colour
             r(fav, x, 10 + (x in (8, 17)), 1, 2)
+    else:                                  # collar, seam, belt and satchel
+        r(shade(col["Shirt"], 45), 10, 12, 6, 1)
+        r(shade(col["Shirt"], -45), 13, 13, 1, 5)
+        r(shade(col["Shirt"], -45), 16, 14, 1, 3)
+        for i in range(7):
+            r((110, 75, 45), 9 + i, 12 + i, 2, 1)
+        r((135, 95, 58), 15, 17, 3, 4)
+        r((235, 200, 100), 16, 18)
+    r((70, 45, 32), 8, 19, 10, 1)
+    r((235, 200, 100), 12, 19, 2, 1)
+    for x in (6, 18):
+        r(shade(col["Shirt"], -40), x, 16, 2, 1)
+        r(shade(skin, -35), x + 1, 18, 1, 2)
+    for x in (9, 14):
+        r(shade(col["Pants"], -35), x + 1, 22, 2, 1)
+        r((45, 30, 25), x, 26, 4, 1)
+        r((200, 170, 110), x + 2, 25, 1, 1)
+    if gear.get("amulet"):
+        r((240, 205, 90), 10, 11, 6, 1)
+        r(fav, 12, 12, 2, 1)
     r(skin, 9, 5, 8, 7)
     r(col["Hair"], 9, 4, 7, 6)
+    r(shade(col["Hair"], 30), 10, 5, 3, 1)
     r(col["Hair"], 8, 6, 1, 5)
     r(col["Hair"], 10, 10, 3, 1)
+    for hx, hy in ((9, 7), (12, 8), (14, 5), (11, 6), (13, 4)):
+        r(shade(col["Hair"], -28), hx, hy, 1, 2)
+    r(shade(col["Hair"], 55), 11, 4, 2, 1)
+    r(skin, 13, 8, 2, 2)                   # ear
+    r(shade(skin, -45), 14, 9)
+    r((255, 255, 255), 15, 7)
     r(PAL["k"], 16, 7)
+    r(shade(col["Hair"], -20), 15, 6, 2, 1)
+    r((205, 130, 110), 16, 9)
+    r(shade(skin, -30), 11, 11, 5, 1)
     hat, hc = LOOK_OPTIONS["Hat"][look["Hat"]][0], col["Hat Color"]
     if hat == "Cap":
         r(hc, 9, 3, 8, 3)
@@ -258,9 +547,13 @@ def hero_sprite(look, gear, scale, flash=False):
         r(hc, 6, 5, 14, 1)
         r(hc, 9, 2, 8, 3)
         r(shade(hc, -45), 9, 4, 8, 1)
+    if gear.get("gloves"):
+        for x in (6, 18):
+            r(mat("gloves"), x, 17, 2, 3)
+            r(fav, x, 16, 2, 1)
     w = gear.get("weapon")
     if w:
-        m = material(w["ilvl"])[2]
+        m = mat("weapon")
         edge = RARITIES[w["rarity"]][1] if w["rarity"] >= 3 else shade(m, 50)
         if w["kind"] == "Sword":
             r(m, 20, 6, 2, 11)
@@ -276,21 +569,26 @@ def hero_sprite(look, gear, scale, flash=False):
             r(m, 19, 1, 3, 4)
             r(edge, 20, 0, 1, 4)
             r(fav, 19, 5, 3, 1)
-        r(skin, 19, 17, 3, 2)
-    o = gear.get("offhand")
+        r(mat("gloves") if gear.get("gloves") else skin, 19, 17, 3, 2)
+    o = gear.get("shield")
     if o:
-        m = material(o["ilvl"])[2]
-        pts = [(1, 12), (8, 12), (8, 18), (4, 23), (1, 18)]
+        m = mat("shield")
         if o["kind"] == "Buckler":
             pygame.draw.circle(s, m, (5, 17), 4)
         elif o["kind"] == "Ward":
             pygame.draw.polygon(s, m, [(5, 11), (9, 17), (5, 23), (1, 17)])
         else:
-            pygame.draw.polygon(s, m, pts)
+            pygame.draw.polygon(s, m, [(1, 12), (8, 12), (8, 18), (4, 23), (1, 18)])
         r(fav, 4, 15, 2, 5)
         r(fav, 3, 16, 4, 2)
     if gear.get("ring"):
         r(fav, 19, 19)
+    if gear.get("relic"):
+        r((230, 195, 100), 14, 19, 3, 3)
+        r(fav, 15, 20)
+    if gear.get("orb"):
+        pygame.draw.circle(s, fav, (3, 5), 3)
+        r((255, 255, 255), 2, 3, 2, 1)
     mask = pygame.mask.from_surface(s)
     out = pygame.Surface(s.get_size(), pygame.SRCALPHA)
     for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
@@ -308,8 +606,8 @@ def item_icon(item, fav):
     key = ("icon", item["slot"], item["kind"], item["ilvl"], item["rarity"], fav)
     if key not in _cache:
         s = pygame.Surface((18, 18), pygame.SRCALPHA)
-        d, m, wood = pygame.draw, material(item["ilvl"])[2], (120, 80, 50)
-        hi, kind, slot = shade(m, 50), item["kind"], item["slot"]
+        d, m, wood, gold = pygame.draw, material(item["ilvl"])[2], (120, 80, 50), (235, 200, 90)
+        hi, lo, kind, slot = shade(m, 50), shade(m, -45), item["kind"], item["slot"]
         if slot == "weapon":
             if kind == "Sword":
                 d.line(s, m, (5, 12), (15, 2), 3)
@@ -325,7 +623,7 @@ def item_icon(item, fav):
                 d.line(s, wood, (2, 16), (12, 6), 2)
                 d.polygon(s, m, [(10, 5), (16, 1), (13, 8)])
                 d.line(s, fav, (8, 8), (11, 11), 2)
-        elif slot == "offhand":
+        elif slot == "shield":
             if kind == "Buckler":
                 d.circle(s, m, (9, 9), 7)
                 d.circle(s, hi, (9, 9), 7, 1)
@@ -336,7 +634,7 @@ def item_icon(item, fav):
                 d.polygon(s, hi, pts, 1)
             d.rect(s, fav, (8, 5, 3, 9))
             d.rect(s, fav, (6, 7, 7, 3))
-        elif slot == "armor":
+        elif slot == "chest":
             pts = [(2, 4), (6, 3), (9, 5), (12, 3), (16, 4), (15, 9), (13, 9), (13, 16), (5, 16), (5, 9), (3, 9)]
             d.polygon(s, m, pts)
             d.polygon(s, hi, pts, 1)
@@ -345,14 +643,62 @@ def item_icon(item, fav):
             if kind != "Jerkin":
                 for x in (3, 5, 13, 15):
                     d.line(s, fav, (x, 0), (x, 3))
-        else:
+        elif slot == "gloves":
+            d.rect(s, m, (5, 6, 8, 7))
+            for x in (5, 8, 11):
+                d.rect(s, m, (x, 2, 2, 5))
+                d.line(s, hi, (x, 2), (x, 5))
+            d.rect(s, m, (13, 8, 3, 3))
+            d.rect(s, lo, (5, 13, 8, 3))
+            d.line(s, fav, (5, 13), (12, 13), 2)
+            if kind == "Gauntlets":
+                d.line(s, fav, (6, 9), (11, 9), 2)
+        elif slot == "ring":
             d.circle(s, m, (9, 11), 6, 2 if kind == "Band" else 3)
             if kind == "Loop":
                 d.circle(s, hi, (9, 11), 4, 1)
             d.circle(s, fav, (9, 5), 3)
             s.set_at((8, 4), (255, 255, 255))
+        elif slot == "amulet":
+            d.lines(s, gold, False, [(3, 1), (6, 7), (9, 9), (12, 7), (15, 1)], 1)
+            if kind == "Talisman":
+                d.polygon(s, m, [(9, 7), (14, 12), (9, 17), (4, 12)])
+            else:
+                d.circle(s, m, (9, 12), 5 if kind == "Pendant" else 4)
+            d.circle(s, fav, (9, 12), 2)
+        elif slot == "relic":
+            if kind == "Tome":
+                d.rect(s, lo, (3, 2, 12, 14))
+                d.rect(s, (230, 220, 190), (13, 3, 2, 12))
+                d.rect(s, fav, (6, 6, 5, 5))
+            elif kind == "Horn":
+                d.polygon(s, m, [(2, 3), (8, 4), (13, 8), (16, 15), (12, 14), (8, 10), (3, 8)])
+                d.line(s, fav, (6, 5), (5, 9), 2)
+                d.line(s, fav, (12, 8), (9, 12), 2)
+            else:
+                d.rect(s, m, (6, 2, 7, 6))
+                d.rect(s, m, (4, 8, 11, 6))
+                d.rect(s, lo, (3, 14, 13, 3))
+                d.rect(s, fav, (7, 4, 2, 2))
+                d.rect(s, fav, (10, 4, 2, 2))
+        else:                       # orb on a stand
+            d.polygon(s, m, [(4, 17), (14, 17), (12, 13), (6, 13)])
+            d.circle(s, shade(fav, -80), (9, 8), 7)
+            d.circle(s, fav, (8, 7), 5)
+            s.set_at((6, 5), (255, 255, 255))
+            s.set_at((7, 4), (255, 255, 255))
+            if kind == "Eye":
+                d.rect(s, (20, 10, 30), (8, 5, 2, 6))
         _cache[key] = s
     return _cache[key]
+
+
+def pine(s, x, y, h, c):
+    pygame.draw.rect(s, (75, 52, 38), (x - 1, y - 2, 3, 5))
+    for i in range(3):
+        w, top = h * (3 + i) // 9, y - h + i * h // 4
+        pygame.draw.polygon(s, c, [(x - w, top + h // 3), (x, top), (x + w, top + h // 3)])
+        pygame.draw.line(s, shade(c, 35), (x - w + 1, top + h // 3 - 1), (x, top))
 
 
 def backdrop(region):
@@ -360,23 +706,65 @@ def backdrop(region):
     if key not in _cache:
         _, top, low, ground, far = REGIONS[region][:5]
         s = pygame.Surface(VIEW.size)
-        for y in range(80):
-            pygame.draw.line(s, [top[i] + (low[i] - top[i]) * y // 80 for i in range(3)], (0, y), (W, y))
+        for y in range(84):                       # banded sky
+            t = (y // 6) * 6 / 84
+            pygame.draw.line(s, [int(top[i] + (low[i] - top[i]) * t) for i in range(3)], (0, y), (W, y))
         rng = random.Random(region + 3)
-        for x in range(-60, W, 85):
-            h = rng.randrange(28, 62)
-            pygame.draw.polygon(s, shade(far, 15), [(x, 80), (x + 65, 80 - h), (x + 140, 80)])
-            if region == 2:
-                pygame.draw.polygon(s, (240, 245, 255), [(x + 48, 80 - h * 3 // 4), (x + 65, 80 - h), (x + 84, 80 - h * 3 // 4)])
-        for y in range(80, 200):
-            pygame.draw.line(s, [far[i] + (ground[i] - far[i]) * (y - 80) // 120 for i in range(3)], (0, y), (W, y))
-        for _ in range(340):
-            x, y = rng.randrange(W), rng.randrange(84, 200)
-            pygame.draw.line(s, shade(ground, 28), (x, y), (x, y - 1 - (y - 80) // 45))
-        pygame.draw.ellipse(s, shade(ground, -22), (318, 64, 314, 94))
-        pygame.draw.ellipse(s, shade(ground, -28), (40, 160, 190, 42))
+        sun = [(255, 240, 180), (255, 150, 90), (230, 240, 255), (235, 210, 255)][region]
+        pygame.draw.circle(s, shade(low, 25), (330, 34), 21)
+        pygame.draw.circle(s, sun, (330, 34), 14)
+        for _ in range(7 if region < 3 else 60):
+            x, y = rng.randrange(W), rng.randrange(8, 52)
+            if region == 3:
+                s.set_at((x, y), (255, 245, 255))
+                continue
+            c = shade(low, 35 if region != 1 else -45)
+            for dx, dy, w in ((0, 0, 46), (10, -5, 24), (24, -2, 30)):
+                pygame.draw.ellipse(s, c, (x + dx, y + dy, w, 10))
+        for layer, (base, tint) in enumerate(((74, 40), (86, 5))):
+            for x in range(-70 + layer * 35, W, 88):
+                h = rng.randrange(22, 55 - layer * 18)
+                c = shade(far, tint)
+                pygame.draw.polygon(s, c, [(x, base + 8), (x + 62, base - h), (x + 138, base + 8)])
+                pygame.draw.polygon(s, shade(c, 16), [(x + 62, base - h), (x + 40, base - h // 3), (x + 58, base - h // 2)])
+                if region == 2:
+                    pygame.draw.polygon(s, (240, 245, 255), [(x + 50, base - h + h // 5), (x + 62, base - h), (x + 76, base - h + h // 5)])
+                if region == 1 and layer == 0 and x % 3 == 0:
+                    pygame.draw.line(s, (255, 150, 50), (x + 62, base - h), (x + 55, base - h // 2), 3)
+        for y in range(88, 200):
+            t = ((y - 88) // 8) * 8 / 112
+            pygame.draw.line(s, [int(far[i] + (ground[i] - far[i]) * min(1, t * 1.5)) for i in range(3)], (0, y), (W, y))
+        for x in range(4, W, 13):                 # tree line / rocks on the horizon
+            y = 90 + rng.randrange(-2, 4)
+            if region in (0, 2):
+                pine(s, x, y, rng.randrange(9, 19), (38, 85, 55) if region == 0 else (95, 125, 165))
+            else:
+                h = rng.randrange(4, 13)
+                pygame.draw.polygon(s, shade(far, -18), [(x - 7, y + 2), (x, y - h), (x + 7, y + 2)])
+        for _ in range(380):
+            x, y = rng.randrange(W), rng.randrange(96, 200)
+            pygame.draw.line(s, shade(ground, rng.choice((25, -18))), (x, y), (x + (y % 3 == 0), y - 1 - (y - 96) // 45))
+        for _ in range(26):                       # pebbles and flowers
+            x, y = rng.randrange(W), rng.randrange(100, 196)
+            c = rng.choice([(240, 220, 110), (230, 130, 150)]) if region == 0 else shade(ground, -40)
+            pygame.draw.rect(s, c, (x, y, 3, 2))
+        for rect in ((330, 98, 292, 62), (44, 170, 176, 28)):      # battle platforms
+            r = pygame.Rect(rect)
+            pygame.draw.ellipse(s, shade(ground, -50), r.move(0, 4))
+            pygame.draw.ellipse(s, shade(ground, 22), r)
+            pygame.draw.ellipse(s, shade(ground, -14), r.inflate(-8, -6).move(0, 2))
         _cache[key] = s
     return _cache[key]
+
+
+def ambient(s, region, t):
+    """Drifting leaves / embers / snow / motes."""
+    color = [(185, 220, 110), (255, 160, 60), (245, 250, 255), (220, 190, 255)][region]
+    for i in range(22):
+        sx = (i * 137 + t * (8 + i % 7) * (-1 if region == 0 else 1)) % W
+        fall = -1 if region in (1, 3) else 1
+        sy = (i * 61 + t * fall * (12 + i % 9)) % VIEW.h
+        pygame.draw.rect(s, color, (int(sx + math.sin(t + i) * 5), int(sy), 2, 2))
 
 
 def world_map(visible):
@@ -389,16 +777,24 @@ def world_map(visible):
         for reg in range(visible, 3):
             x0, x1 = REGION_X[reg], REGION_X[reg + 1]
             rng = random.Random(reg + 40)
-            s.fill((78, 78, 88), (x0, 0, x1 - x0, VIEW.h))
-            for _ in range(700):
-                g = rng.choice((64, 70, 86, 94))
-                pygame.draw.ellipse(s, (g, g, g + 10), (rng.randrange(x0, x1 - 22), rng.randrange(-5, VIEW.h), rng.randrange(8, 22), rng.randrange(4, 10)))
+            s.fill((78, 78, 90), (x0, 0, x1 - x0, VIEW.h))
+            for _ in range(420):
+                g = rng.choice((68, 73, 84, 90))
+                pygame.draw.ellipse(s, (g, g, g + 12), (rng.randrange(x0, x1 - 30), rng.randrange(-5, VIEW.h), rng.randrange(14, 30), rng.randrange(6, 13)))
             cx = x0 + (150 if reg == 1 else 210)
             pygame.draw.arc(s, (190, 190, 200), (cx - 13, 62, 26, 36), 0, math.pi, 4)
             pygame.draw.rect(s, (190, 190, 200), (cx - 20, 79, 40, 30), border_radius=4)
             pygame.draw.rect(s, (60, 60, 70), (cx - 3, 87, 6, 13))
         _cache[key] = s
     return _cache[key]
+
+
+def road_points(a, b):
+    """Gently curved path between two map locations."""
+    a, b = pygame.Vector2(a), pygame.Vector2(b)
+    bend = pygame.Vector2(-(b - a).y, (b - a).x) * 0.16
+    mid = (a + b) / 2 + bend
+    return [a.lerp(mid, t / 24).lerp(mid.lerp(b, t / 24), t / 24) for t in range(25)]
 
 
 def paint_map():
@@ -408,29 +804,110 @@ def paint_map():
     for reg, region in enumerate(REGIONS):
         x0, x1, ground = bounds[reg], bounds[reg + 1], region[3] if reg < 3 else region[1]
         s.fill(ground, (x0, 0, x1 - x0, VIEW.h))
-        for _ in range((x1 - x0) * 2):            # painted blotches, feathered across borders
-            x, y = rng.randrange(x0 - 8, x1), rng.randrange(VIEW.h)
-            pygame.draw.ellipse(s, shade(ground, rng.choice((-14, -7, 8, 14))), (x, y, rng.randrange(5, 18), rng.randrange(3, 8)))
-    for x, y in [(rng.randrange(MAP_W), rng.randrange(12, 195)) for _ in range(520)]:
+        for _ in range((x1 - x0)):                # soft painted patches, feathered across borders
+            x, y = rng.randrange(x0 - 14, x1), rng.randrange(-4, VIEW.h)
+            pygame.draw.ellipse(s, shade(ground, rng.choice((-10, -5, 6, 11))), (x, y, rng.randrange(10, 30), rng.randrange(5, 13)))
+    def river_x(base, y):
+        return base + math.sin(y / 23) * 15 + y * 0.12
+    rivers = (235, 742, 1100)
+    for base, color, glow in zip(rivers, ((70, 140, 200), (225, 90, 30), (130, 185, 225)),
+                                 ((140, 200, 235), (255, 190, 70), (215, 240, 255))):
+        pts = [(river_x(base, y), y) for y in range(-6, 210, 4)]
+        for width, c in ((19, shade(color, -15)), (15, shade(color, -45)), (11, color), (3, glow)):
+            for q in pts:
+                pygame.draw.circle(s, c, q, width // 2)
+        for x, y in pts[::5]:
+            s.fill((255, 255, 255), (int(x) + rng.randrange(-4, 3), y, 3, 1))
+    roads = []
+    for n, node in enumerate(NODES):
+        parent = node[5] if node[5] is not None else (0 if n == 1 else None)
+        if parent is not None:
+            roads += road_points(NODES[parent][2], node[2])
+    def clear(x, y, pad):
+        return (not any(abs(x - n[2][0]) < 34 + pad and -34 - pad < y - n[2][1] < 42 + pad for n in NODES)
+                and not any(abs(x - q.x) < 10 + pad and abs(y - 5 - q.y) < 10 + pad for q in roads)
+                and not any(abs(x - river_x(b, v)) < 11 + pad for b in rivers for v in range(y - 18, y + 5, 4)))
+    for x, y in [(rng.randrange(MAP_W), rng.randrange(8, 196)) for _ in range(1300)]:     # ground detail
         reg = sum(x >= b for b in bounds[1:4])
-        if any(abs(x - n[2][0]) < 24 and abs(y - n[2][1]) < 28 for n in NODES):
+        if reg == 3 or not clear(x, y, 0):
             continue
-        if reg == 0:      # pine
-            pygame.draw.rect(s, (80, 55, 35), (x - 1, y, 3, 5))
-            pygame.draw.polygon(s, (35, 90, 55), [(x - 7, y + 1), (x, y - 11), (x + 7, y + 1)])
-            pygame.draw.line(s, (80, 140, 75), (x - 4, y - 2), (x, y - 10))
-        elif reg == 1:    # rocks and lava cracks
-            pygame.draw.polygon(s, (85, 50, 50), [(x - 8, y), (x - 2, y - 9), (x + 7, y)])
-            if x % 3 == 0:
-                pygame.draw.lines(s, (250, 130, 40), False, [(x, y + 3), (x + 7, y + 6), (x + 12, y + 3)], 2)
-        elif reg == 2:    # snowy peaks
-            pygame.draw.polygon(s, (110, 135, 180), [(x - 10, y), (x, y - 14), (x + 10, y)])
-            pygame.draw.polygon(s, (245, 250, 255), [(x - 4, y - 8), (x, y - 14), (x + 4, y - 8)])
-        else:             # stars and clouds
-            if x % 4:
-                s.set_at((x, y), (240, 230, 255))
+        if reg == 0:
+            c = rng.choice([(110, 170, 85), (240, 225, 110), (235, 140, 165), (100, 160, 80)])
+            s.fill(c, (x, y, 2, 2))
+            s.fill((45, 100, 55), (x, y + 2, 1, 2))
+        elif reg == 1:
+            pygame.draw.lines(s, (95, 55, 45), False, [(x, y), (x + 4, y + 2), (x + 7, y)])
+        else:
+            s.fill((245, 250, 255), (x, y, 2, 1))
+    craters = []
+    for _ in range(300):                          # craters of many sizes in the wastes
+        x, y, r = rng.randrange(bounds[1] + 14, bounds[2] - 14), rng.randrange(24, 188), rng.choice((5, 6, 8, 11, 15))
+        if len(craters) < 22 and clear(x, y, r - 3) and all(math.hypot(x - a, y - b) > r + c + 6 for a, b, c in craters):
+            craters.append((x, y, r))
+            pygame.draw.ellipse(s, (185, 120, 80), (x - r, y - r // 2 - 1, r * 2, r + 3))
+            pygame.draw.ellipse(s, (82, 45, 40), (x - r + 2, y - r // 2 + 1, r * 2 - 4, r - 1))
+            pygame.draw.ellipse(s, (58, 30, 32), (x - r + 4, y - r // 2 + 1, max(2, r * 2 - 8), max(2, r // 2)))
+            if r >= 11:
+                pygame.draw.ellipse(s, (245, 125, 40), (x - r // 2, y - 1, r, r // 3))
+    for x, y in sorted(((rng.randrange(MAP_W), rng.randrange(22, 190)) for _ in range(2100)), key=lambda q: q[1]):
+        reg = sum(x >= b for b in bounds[1:4])
+        if not clear(x, y, 4) or any(math.hypot(x - a, y - b) < c + 9 for a, b, c in craters):
+            continue
+        if math.sin(x / 31) + math.sin(y / 19 + x / 57) < 0.25:   # leave clearings between clusters
+            continue
+        k, h = rng.randrange(8), rng.randrange(10, 18)
+        if reg < 3:
+            pygame.draw.ellipse(s, shade(REGIONS[reg][3], -35), (x - 8, y - 2, 17, 6))
+        if reg == 0:
+            if k < 3:
+                pine(s, x, y, h, rng.choice([(35, 92, 58), (45, 108, 60), (28, 76, 55)]))
+            elif k < 6:                            # round oak, sometimes in blossom or autumn
+                leaf = rng.choice([(60, 130, 55), (85, 150, 60), (50, 115, 60), (200, 120, 60), (215, 135, 165)]
+                                  if k == 5 else [(60, 130, 55), (85, 150, 60)])
+                s.fill((90, 62, 42), (x - 1, y - 5, 3, 7))
+                for dx, dy, r in ((-4, -7, 4), (4, -7, 4), (0, -11, 5)):
+                    pygame.draw.circle(s, leaf, (x + dx, y + dy), r)
+                    pygame.draw.circle(s, shade(leaf, 35), (x + dx - 1, y + dy - 2), 1)
+            elif k == 6:                           # birch
+                s.fill((225, 225, 210), (x - 1, y - 11, 2, 13))
+                s.fill((60, 55, 55), (x - 1, y - 7, 1, 1))
+                pygame.draw.ellipse(s, (130, 180, 75), (x - 5, y - 18, 11, 10))
+            else:                                  # bush with berries
+                pygame.draw.ellipse(s, (48, 112, 55), (x - 7, y - 5, 14, 8))
+                for dx in (-3, 2):
+                    s.fill((220, 60, 70), (x + dx, y - 3, 2, 2))
+        elif reg == 1:
+            if k < 4:                              # jagged rocks
+                w = rng.randrange(5, 11)
+                pygame.draw.polygon(s, (88, 52, 52), [(x - w, y), (x - 2, y - h + 2), (x + 1, y - h // 2), (x + 4, y - h + 5), (x + w, y)])
+                pygame.draw.line(s, (165, 100, 75), (x - w + 1, y - 1), (x - 2, y - h + 3))
+            elif k < 6:                            # burnt tree
+                for a, b in (((x, y), (x, y - h)), ((x, y - h // 2), (x - 5, y - h + 1)), ((x, y - h // 3), (x + 5, y - h + 4))):
+                    pygame.draw.line(s, (50, 32, 32), a, b, 2)
+            elif k == 6:                           # bones
+                pygame.draw.arc(s, (225, 210, 185), (x - 6, y - 7, 12, 12), 0, math.pi, 1)
+                pygame.draw.circle(s, (225, 210, 185), (x + 7, y - 1), 2)
             else:
-                pygame.draw.ellipse(s, (170, 140, 210), (x, y, 22, 7))
+                pygame.draw.circle(s, (255, 160, 50), (x, y), 2)
+        elif reg == 2:
+            if k < 3:                              # snowy peaks
+                w = rng.randrange(7, 13)
+                pygame.draw.polygon(s, (112, 138, 182), [(x - w, y), (x, y - h), (x + w, y)])
+                pygame.draw.polygon(s, (245, 250, 255), [(x - w // 3 - 1, y - h * 2 // 3), (x, y - h), (x + w // 3 + 1, y - h * 2 // 3)])
+            elif k < 6:                            # snow-capped pine
+                pine(s, x, y, h, (70, 105, 125))
+                pygame.draw.polygon(s, (240, 248, 255), [(x - 3, y - h + 5), (x, y - h), (x + 3, y - h + 5)])
+            elif k == 6:                           # ice crystals
+                for dx, hh in ((-4, 7), (0, 12), (4, 8)):
+                    pygame.draw.polygon(s, (150, 215, 250), [(x + dx - 2, y), (x + dx, y - hh), (x + dx + 2, y)])
+            else:                                  # frozen pond
+                pygame.draw.ellipse(s, (150, 195, 230), (x - 8, y - 5, 17, 8))
+                pygame.draw.line(s, (230, 245, 255), (x - 4, y - 2), (x + 2, y - 3))
+        elif x % 3:
+            s.set_at((x, y), (240, 230, 255))
+        else:
+            pygame.draw.ellipse(s, (130, 100, 175), (x - 8, y - 4, 18 + k * 2, 9))
+            pygame.draw.ellipse(s, (180, 155, 215), (x - 3, y - 7, 11 + k, 8))
     return s
 
 
@@ -457,7 +934,9 @@ class UI:
             self.fonts[size] = pygame.font.Font(None, size)
         return self.fonts[size]
 
-    def text(self, msg, pos, color=(235, 232, 220), size=16, anchor="topleft"):
+    def text(self, msg, pos, color=(235, 232, 220), size=16, anchor="topleft", fit=None):
+        while fit and size > 11 and self.font(size).size(msg)[0] > fit:
+            size -= 1
         key = (msg, color, size)
         if key not in self.texts:
             if len(self.texts) > 700:
@@ -481,7 +960,7 @@ class UI:
         for c in (r.topleft, (r.right - 3, r.y), (r.x, r.bottom - 3), (r.right - 3, r.bottom - 3)):
             pygame.draw.rect(self.s, (255, 220, 120), (*c, 3, 3))
 
-    def button(self, rect, label, enabled=True, active=False):
+    def button(self, rect, label, enabled=True, active=False, size=16):
         r = pygame.Rect(rect)
         over = enabled and self.over(r)
         k = tuple(r)
@@ -490,7 +969,7 @@ class UI:
         fill = (int(70 + 60 * h), int(52 + 35 * h), int(90 + 20 * h)) if enabled else (50, 48, 56)
         self.panel(r.move(press, press), fill, (255, 220, 120) if over or active else (150, 120, 80))
         self.text(label, (r.centerx + press, r.centery + press),
-                  (240, 235, 220) if enabled else (125, 120, 125), anchor="center")
+                  (240, 235, 220) if enabled else (125, 120, 125), size, "center", r.w - 6)
         if over and self.click:
             self.click = False
             return True
@@ -533,32 +1012,122 @@ class UI:
             self.text(line, (x + 7, y + 6 + i * 12))
 
 
-# ===================== ITEMS, FORGE AND HERO =====================
+# ===================== ITEMS, SAVING AND HERO =====================
 def drop_weights(level):
     return [w for lvl, w in DROP_TABLE if level >= lvl][-1]
 
 
-def make_item(level, slot=None, rarity=None):
+def stat_value(stat, level, power, share):
+    grow = 1 + (0.09 if stat in SLOW_STATS else 0.22) * (level - 1)
+    return max(1, round(STAT_BASE[stat] * share * power * grow * random.uniform(0.85, 1.15)))
+
+
+def make_item(level, slot=None, rarity=None, luck=0.0, slots=None):
     if rarity is None:
         weights = drop_weights(level)
         rarity = random.choices(range(len(weights)), weights)[0]
-    slot = slot or random.choice(SLOTS)
-    kinds, main, base = ITEM_BASES[slot]
-    kind = random.choice(kinds)
-    power = RARITIES[rarity][2] * (1 + 0.22 * (level - 1))
-    stats = {main: max(1, round(base * power * random.uniform(0.85, 1.15)))}
-    for k in random.sample([a for a in AFFIXES if a != main], RARITIES[rarity][3]):
-        grow = 1 if k.endswith("pct") or k in ("aspd", "crit") else 1 + 0.15 * (level - 1)
-        stats[k] = max(1, round(AFFIXES[k] * random.uniform(0.7, 1.2) * grow))
-    return {"slot": slot, "kind": kind, "ilvl": level, "rarity": rarity, "stats": stats,
-            "name": f"{RARITIES[rarity][0]} {material(level)[1]} {kind}"}
+        if rarity + 1 < len(weights) and random.random() < luck * 0.3:
+            rarity += 1
+    slot = slot or random.choice(slots or SLOTS)
+    name, colour, power, second, third, pct_chance, pct_size, _ = RARITIES[rarity]
+    lines = []                                     # (stat, share of a full roll)
+    if slot in GEAR_AFFINITY:
+        a, b, c = GEAR_AFFINITY[slot]
+        lines.append((a, 1.0))
+        if random.random() < second:
+            lines.append((b, 0.45))
+            if random.random() < third:
+                lines.append((c, 0.3))
+    elif slot == "relic":
+        picks = random.sample(WILD, 3)
+        lines.append((picks[0], 0.9))
+        if random.random() < second:
+            lines.append((picks[1], 0.5))
+            if random.random() < third:
+                lines.append((picks[2], 0.35))
+    else:
+        focus, others = CHARM_AFFINITY[slot]
+        others = random.sample(others, 2)
+        lines.append((focus, 1.0))
+        if random.random() < second + 0.2:
+            lines.append((others[0], 0.4))
+            if random.random() < third * 0.6:
+                lines.append((others[1], 0.3))
+    if rarity >= 3 and random.random() < (rarity - 2) * 0.2:       # rare bonus: anything
+        spare = [k for k in ATTRS if k not in [s for s, _ in lines]]
+        lines.append((random.choice(spare), 0.25))
+    stats = {}
+    for i, (stat, share) in enumerate(lines):
+        if random.random() < pct_chance * (1 if i == 0 else 0.6):
+            size = pct_size * (1 if i == 0 else 0.5) * (1.6 if stat in WILD else 1)
+            stats[stat + "_pct"] = max(1, round(size * random.uniform(0.85, 1.15)))
+        else:
+            stats[stat] = stat_value(stat, level, power, share)
+    kind = random.choice(ITEM_KINDS[slot])
+    return {"uid": random.getrandbits(40), "slot": slot, "kind": kind, "ilvl": level, "rarity": rarity,
+            "stats": stats, "name": f"{name} {material(level)[1]} {kind}"}
+
+
+def dim_orb():
+    return {"uid": random.getrandbits(40), "slot": "orb", "kind": "Orb", "ilvl": 1, "rarity": 0,
+            "stats": {"magic": 5}, "name": "Dim Orb"}
+
+
+def stat_text(key, value):
+    stat = key.replace("_pct", "")
+    if key.endswith("_pct"):
+        return f"{ATTRS[stat][0]} +{value}%"
+    if stat == "aspd":
+        return f"Attack Speed +{value / 100:.2f}/s"
+    return f"{ATTRS[stat][0]} +{value}"
 
 
 def scrap_value(item):
-    return round(RARITIES[item["rarity"]][4] * (1 + 0.08 * (item["ilvl"] - 1)))
+    return round(RARITIES[item["rarity"]][7] * (1 + 0.08 * (item["ilvl"] - 1)))
+
+
+class Storage:
+    """Browser localStorage under pygbag, a JSON file next to the game on desktop."""
+    web = sys.platform == "emscripten"
+
+    @classmethod
+    def path(cls):
+        return os.path.join(os.path.dirname(os.path.abspath(__file__)), SAVE_FILE)
+
+    @classmethod
+    def read(cls):
+        try:
+            if cls.web:
+                import platform
+                text = platform.window.localStorage.getItem(SAVE_FILE)
+            else:
+                with open(cls.path(), encoding="utf-8") as f:
+                    text = f.read()
+            return json.loads(str(text)) if text else None
+        except Exception:
+            return None
+
+    @classmethod
+    def write(cls, data):
+        try:
+            text = json.dumps(data)
+            if cls.web:
+                import platform
+                platform.window.localStorage.setItem(SAVE_FILE, text)
+            else:
+                with open(cls.path() + ".tmp", "w", encoding="utf-8") as f:
+                    f.write(text)
+                os.replace(cls.path() + ".tmp", cls.path())
+            return True
+        except Exception as error:
+            print("Save failed:", error)
+            return False
 
 
 class Hero:
+    SAVED = ("look", "level", "xp", "points", "skill_points", "skills", "spent", "gear", "bag", "waiting",
+             "cleared", "shards", "scrap_bar", "fills", "reward", "boons", "peak")
+
     def __init__(self):
         self.look = {k: 0 for k in LOOK_OPTIONS}
         self.level, self.xp, self.points, self.skill_points = 1, 0, 0, 0
@@ -568,7 +1137,22 @@ class Hero:
         self.bag, self.waiting = [], []
         self.cleared, self.shards = set(), set()
         self.scrap_bar, self.fills = 0, 0
-        self.reward = FORGE_REWARDS[0]
+        self.reward = list(FORGE_FIRST[0])
+        self.boons = {}
+        self.peak = 1
+
+    def to_data(self):
+        return {k: sorted(v) if isinstance(v, set) else v for k, v in ((k, getattr(self, k)) for k in self.SAVED)}
+
+    @classmethod
+    def from_data(cls, data):
+        h = cls()
+        for k in cls.SAVED:
+            if k in data:
+                setattr(h, k, set(data[k]) if isinstance(getattr(h, k), set) else data[k])
+        h.gear = {s: h.gear.get(s) for s in SLOTS}
+        h.skills &= set(SKILLS)
+        return h
 
     @property
     def fav(self):
@@ -594,22 +1178,37 @@ class Hero:
             return len(self.shards) == 3
         return req is None or req in self.cleared
 
+    def slot_open(self, slot):
+        if slot not in SLOT_UNLOCK:
+            return True
+        kind, value, _ = SLOT_UNLOCK[slot]
+        return value in self.cleared if kind == "node" else len(self.shards) >= value
+
+    def open_slots(self):
+        return [s for s in SLOTS if self.slot_open(s)]
+
     def visible_regions(self):
         return min(4, 1 + len(self.shards)) if len(self.shards) < 3 else 4
 
+    # ---------- skills ----------
+    def other_branches(self, branch):
+        return sum(SKILLS[k][2] not in (branch, "Core") for k in self.skills)
+
     def skill_ready(self, key):
-        needs = SKILLS[key][5]
-        return key not in self.skills and (not needs or any(n in self.skills for n in needs))
+        _, _, branch, tier, _, needs, _, _ = SKILLS[key]
+        return (key not in self.skills and (not needs or any(n in self.skills for n in needs))
+                and self.other_branches(branch) >= TIER_GATE.get(tier, 0))
 
     def learn(self, key):
-        if self.skill_ready(key) and self.skill_points >= SKILLS[key][3]:
-            self.skill_points -= SKILLS[key][3]
+        cost = SKILLS[key][3]
+        if self.skill_ready(key) and self.skill_points >= cost:
+            self.skill_points -= cost
             self.skills.add(key)
             return True
         return False
 
-    def bonus(self, effect, skills=None):
-        return sum(SKILLS[k][6].get(effect, 0) for k in (self.skills if skills is None else skills))
+    def bonus(self, effect):
+        return sum(SKILLS[k][6].get(effect, 0) for k in self.skills)
 
     def drop_level(self):
         return max([NODES[n][4] for n in self.cleared] + [1])
@@ -621,43 +1220,53 @@ class Hero:
         while self.waiting and len(self.bag) < BAG_SIZE:
             self.bag.append(self.waiting.pop(0))
 
+    # ---------- derived stats ----------
     def stats(self, gear=None, extra=None):
         gear = gear or self.gear
-        total = {k: self.bonus(k) for k in AFFIXES}
-        for item in gear.values():
-            for k, v in (item["stats"] if item else {}).items():
-                total[k] += v
-        pts = {k: self.spent[k] + (1 if extra == k else 0) for k in ATTRS}
-        s = {k: BASE[k] + pts[k] * ATTRS[k][1] + total[k] for k in ("life", "dmg", "armor")}
-        s["life"] = round(s["life"] * (1 + total["life_pct"] / 100))
-        s["dmg"] = round(s["dmg"] * (1 + total["dmg_pct"] / 100))
-        s["armor"] = round(s["armor"] * (1 + self.bonus("armor_pct") / 100))
-        s["aspd"] = BASE["aspd"] * (1 + (pts["aspd"] * ATTRS["aspd"][1] + total["aspd"]) / 100)
-        s["crit"] = min(100, BASE["crit"] + total["crit"])
+        total = {}
+        for source in [i["stats"] for i in gear.values() if i] + [self.boons]:
+            for k, v in source.items():
+                total[k] = total.get(k, 0) + v
+        s = {}
+        for k, info in ATTRS.items():
+            flat = total.get(k, 0) + self.bonus(k)
+            pct = 1 + (total.get(k + "_pct", 0) + self.bonus(k + "_pct")) / 100
+            gain = (self.spent[k] + (extra == k)) * info[2]
+            if k == "aspd":
+                s[k] = BASE[k] * (1 + (gain + flat) / 100) * pct
+            else:
+                s[k] = round((BASE[k] + gain + flat) * pct)
+        s["crit"] = min(100, round(BASE["crit"] + s["divinity"] * 0.12 + self.bonus("crit")))
         s["critx"] = CRIT_MULT + self.bonus("critx")
-        s["every"] = 2 if "t6" in self.skills else 3 if "t2" in self.skills else 0
+        s["luck"] = s["divinity"] / (s["divinity"] + 120) + self.bonus("loot")
+        s["dodge"] = min(0.6, s["agility"] / (s["agility"] + DODGE_K) + self.bonus("dodge"))
+        s["every"] = 2 if "t5" in self.skills else 3 if "t2" in self.skills else 0
         s["shield"] = 0
         if "shield" in self.skills:
             s["shield"] = round(s["life"] * SHIELD_SIZE * (1 + self.bonus("shield_pct") / 100))
-            if not self.bonus("free"):
-                s["life"] = round(s["life"] * (1 - SHIELD_COST))
+            s["life"] = round(s["life"] * (1 - SHIELD_COST))
         s["reduce"] = s["armor"] / (s["armor"] + ARMOR_K)
-        s["dps"] = s["dmg"] * s["aspd"] * (1 + s["crit"] / 100 * (s["critx"] - 1))
+        hit = s["dmg"] * (1 + s["crit"] / 100 * (s["critx"] - 1 + self.bonus("smite"))) + s["magic"] * 1.15
+        s["dps"] = hit * s["aspd"]
         if s["every"]:
             s["dps"] *= 1 + 1 / s["every"]
-        if self.bonus("execute"):
-            s["dps"] *= 1.18
-        s["ehp"] = s["life"] / (1 - s["reduce"]) + s["shield"] * 0.8
+        s["dps"] *= 1 + self.bonus("execute") * 0.3 + self.bonus("rage") * 0.35 + self.bonus("cleave") * 0.25
+        s["ehp"] = s["life"] / (1 - s["reduce"]) / (1 - s["dodge"]) + s["shield"] * 0.8
         return s
+
+    def power(self, st=None):
+        st = st or self.stats()
+        return round(math.sqrt(st["dps"] * st["ehp"]))
 
     def compare(self, item):
         old, new = self.stats(), self.stats({**self.gear, item["slot"]: item})
-        dd, de = new["dps"] - old["dps"], new["ehp"] - old["ehp"]
-        if dd > -0.01 and de > -0.01 and (dd > 0.01 or de > 0.01):
-            return dd, de, "BETTER", (110, 230, 110)
-        if dd < 0.01 and de < 0.01:
-            return dd, de, "WORSE" if dd < -0.01 or de < -0.01 else "SAME", (240, 100, 100)
-        return dd, de, "MIXED", (250, 210, 90)
+        d = [new["dps"] - old["dps"], new["ehp"] - old["ehp"], (new["luck"] - old["luck"]) * 100]
+        up, down = any(x > 0.05 for x in d), any(x < -0.05 for x in d)
+        if up and not down:
+            return d, "BETTER", (110, 230, 110)
+        if up:
+            return d, "MIXED", (250, 210, 90)
+        return d, "WORSE" if down else "SAME", (240, 100, 100)
 
     def equip(self, item):
         self.bag.remove(item)
@@ -672,30 +1281,55 @@ class Hero:
             self.give(self.gear[slot])
             self.gear[slot] = None
 
+    # ---------- forge ----------
     def forge_goal(self):
-        return 40 + 18 * self.fills
+        return 40 + 14 * self.fills
+
+    def forge_ready(self):
+        return self.scrap_bar >= self.forge_goal()
 
     def scrap(self, item):
-        """Feed the forge; returns the labels of any rewards earned."""
         self.bag.remove(item)
-        self.scrap_bar += scrap_value(item)
-        earned = []
-        while self.scrap_bar >= self.forge_goal():
-            self.scrap_bar -= self.forge_goal()
-            self.fills += 1
-            kind, arg, label, _ = self.reward
-            earned.append(label)
-            if kind == "attr":
-                self.points += arg
-            elif kind == "skill":
-                self.skill_points += arg
-            else:
-                lvl = self.drop_level()
-                for _ in range(5):
-                    self.give(make_item(lvl, arg))
-            self.reward = random.choices(FORGE_REWARDS, [r[3] for r in FORGE_REWARDS])[0]
+        value = round(scrap_value(item) * (1 + self.bonus("scrap")))
+        self.scrap_bar += value
         self.refill()
-        return earned
+        return value
+
+    def forge_level(self):
+        """Forge items come from the loot pool of the furthest stage you are fighting."""
+        return max(self.peak, self.drop_level())
+
+    def forge_luck(self):
+        return min(1.5, 0.04 * self.fills)
+
+    def claim(self):
+        """Collect the displayed forge reward (only when the bar is full)."""
+        if not self.forge_ready():
+            return None
+        self.scrap_bar -= self.forge_goal()
+        self.fills += 1
+        kind, arg, label = self.reward
+        level, luck = self.forge_level(), self.forge_luck()
+        if kind == "attr":
+            self.points += arg
+        elif kind == "skill":
+            self.skill_points += arg
+        elif kind == "orb":
+            self.give(dim_orb())
+        elif kind == "elixir":
+            self.boons[arg] = self.boons.get(arg, 0) + 4
+        elif kind == "cache":
+            rarity = min(4, len(drop_weights(level)))
+            self.give(make_item(level, rarity=rarity, slots=self.open_slots()))
+        else:
+            for _ in range(5):
+                self.give(make_item(level, arg, luck=luck))
+        if self.fills < len(FORGE_FIRST):
+            self.reward = list(FORGE_FIRST[self.fills])
+        else:
+            pool = [r for r in FORGE_REWARDS if r[0] != "items" or self.slot_open(r[1])]
+            self.reward = list(random.choices(pool, [r[3] for r in pool])[0][:3])
+        return label
 
 
 # ===================== BATTLE =====================
@@ -706,18 +1340,32 @@ class Enemy:
         self.dmg = self.d["dmg"] * scaling
         self.spot = spot
         self.x, self.y, depth = Battle.SPOTS[spot]
-        self.scale = depth * self.d.get("scale", 1) * 3
+        self.scale = depth * (2.0 if "boss" in self.d else 2.2)
         self.delay = self.d["delay"]
         self.timer = random.uniform(0.2, 0.8) * self.delay
         self.phase = 1
-        self.flash = self.recoil = self.lunge = self.fade = 0.0
+        self.flash = self.recoil = self.lunge = self.fade = self.silence = self.frozen = 0.0
+        self.healer = self.d.get("ai") == "healer"
+        self.mods = set()
+        self.brute = self.d.get("ai") == "heavy" and "boss" not in self.d
 
     def rect(self):
         return enemy_sprite(self.kind, self.scale).get_rect(midbottom=(self.x, self.y))
 
+    def traits(self):
+        return [f"{MODS[m][0]}: {MODS[m][2]}" for m in sorted(self.mods)] + self.nature()
+
+    def nature(self):
+        if self.healer:
+            return ["Heals allies. WEAK to magic."]
+        if self.brute:
+            return ["Resists 25% physical damage.", "SMASH ignores armor."]
+        return ["SMASH ignores armor."] if self.d.get("ai") == "heavy" else []
+
 
 class Battle:
-    SPOTS = [(475, 139, 1.0), (406, 107, 0.8), (544, 105, 0.78)]  # x, ground y, depth (view coords)
+    SPOTS = [(476, 150, 1.0), (400, 126, 0.82), (554, 124, 0.8)]  # x, ground y, depth (view coords)
+    HERO = (130, 190)
 
     def __init__(self, hero, node):
         self.hero, self.node = hero, node
@@ -729,28 +1377,59 @@ class Battle:
         self.floats, self.parts, self.loot = [], [], []
         self.xp = self.ups = 0
         self.over, self.end_t, self.new_shard = None, 0.0, None
-        self.swings, self.frenzy, self.winded, self.first_clear = 0, 0.0, False, False
+        self.swings, self.undied, self.first_clear, self.phantom = 0, False, False, False
+        self.used = set()
         self.next_wave()
 
     def refresh(self):
         frac = self.hp / self.st["life"]
         self.st = self.hero.stats()
-        self.hp = max(1, round(frac * self.st["life"]))
+        self.hp = max(1, frac * self.st["life"])
         self.shield = min(self.shield, self.st["shield"])
+
+    def heal(self, share):
+        self.hp = min(self.st["life"], self.hp + self.st["life"] * share)
 
     def next_wave(self):
         self.wave += 1
         if self.wave:
-            self.hp = min(self.st["life"], self.hp + round(self.st["life"] * WAVE_HEAL))
+            self.heal(WAVE_HEAL)
         self.t, self.target = 0.0, None
         self.shield = self.st["shield"]
-        self.enemies = [Enemy(k, i, self.scaling) for i, k in enumerate(self.waves[self.wave])]
+        self.steps = self.hero.bonus("step")
+        self.fire_t = 0.0
+        self.poison_t = self.poison_dps = self.wither_t = 0.0
+        wave = self.waves[self.wave]
+        self.enemies = []
+        for i, spec in enumerate(k for k in wave if not k.startswith("+")):
+            kind, *fixed = spec.split(":")          # "thorn:poison" always carries poison
+            self.enemies.append(Enemy(kind, i, self.scaling))
+            self.enemies[-1].mods.update(fixed)
+        for mod in (k[1:] for k in wave if k.startswith("+")):     # random carriers, one trait each first
+            fewest = min(len(e.mods) for e in self.enemies)
+            random.choice([e for e in self.enemies if len(e.mods) == fewest]).mods.add(mod)
 
     def living(self):
         return [e for e in self.enemies if e.hp > 0]
 
+    def aim(self):
+        alive = self.living()
+        return self.target if self.target in alive else random.choice(alive)
+
     def number(self, x, y, msg, color, size=18):
-        self.floats.append([x + random.randint(-8, 8), y, msg, color, size, 1.0])
+        """Floating text placed in the nearest free spot, so it never covers other text or the HUD.
+        All floats rise at the same speed, so a spot that is free now stays free."""
+        w, h = len(msg) * size * 0.48 + 6, size * 0.75
+        taken = [pygame.Rect(0, 0, 192, 84), pygame.Rect(532, 0, 108, 44)]
+        taken += [pygame.Rect(0, 0, f[6], f[4] * 0.75).move(f[0] - f[6] / 2, f[1] - f[4] * 0.375) for f in self.floats]
+        for dx, dy in sorted(((dx, dy) for dx in range(-165, 166, 33) for dy in range(-112, 113, 14)),
+                             key=lambda o: abs(o[0]) * 1.2 + abs(o[1])):
+            r = pygame.Rect(0, 0, w, h)
+            r.center = (int(x + dx), int(y + dy))
+            if r.left >= 2 and r.right <= W - 2 and r.top >= 28 and r.bottom <= 172 and r.collidelist(taken) < 0:
+                self.floats.append([r.centerx, r.centery, msg, color, size, 0.8, w])
+                return
+        # screen is completely full: skip this number rather than stack it
 
     def click(self, pos):
         for e in sorted(self.living(), key=lambda e: -e.y):
@@ -764,38 +1443,79 @@ class Battle:
         main = self.swing()
         if double and self.living():
             self.swing()
-        if self.hero.bonus("cleave") and self.swings % 4 == 0:
+        cleave = self.hero.bonus("cleave")
+        if cleave and self.swings % 4 == 0:
             for e in self.living():
                 if e is not main:
-                    self.hurt(e, max(1, round(self.st["dmg"] * 0.6)), (255, 215, 130))
+                    self.hurt(e, self.st["dmg"] * cleave, (255, 215, 130))
 
-    def swing(self):
-        alive = self.living()
-        e = self.target if self.target in alive else random.choice(alive)
-        crit = random.random() * 100 < self.st["crit"]
-        dmg = self.st["dmg"] * (self.st["critx"] if crit else 1) * random.uniform(0.9, 1.1)
-        if self.hero.bonus("execute") and e.hp < e.max * 0.3:
-            dmg *= 1.6
-        dmg = max(1, round(dmg))
-        self.lunge = 0.2
+    def swing(self, e=None):
+        e = e if e and e.hp > 0 else self.aim()
+        st, bonus = self.st, self.hero.bonus
+        crit = random.random() * 100 < st["crit"]
+        mult = random.uniform(0.9, 1.1)
+        if e.hp < e.max * 0.3:
+            mult *= 1 + bonus("execute")
+        if self.hp < st["life"] * 0.5:
+            mult *= 1 + bonus("rage")
+        if self.phantom:
+            mult *= 1 + bonus("phantom")
+            self.phantom = False
+        phys = st["dmg"] * (st["critx"] if crit else 1) * (0.75 if e.brute else 1)
         if crit:
+            phys += st["dmg"] * bonus("smite")
             self.shake = 0.2
-        leech = self.hero.bonus("leech")
-        if leech:
-            self.hp = min(self.st["life"], self.hp + max(1, round(min(dmg, e.hp) * leech)))
-        self.hurt(e, dmg, (255, 210, 60) if crit else (245, 245, 245), crit)
+        magic = st["magic"] * ((2 + bonus("breaker")) if e.healer else 1) * mult
+        self.lunge = 0.2
+        self.hurt(e, phys * mult, (255, 210, 60) if crit else (245, 245, 245), crit)
+        if magic >= 1:
+            if e.healer:
+                e.silence = 2.0
+            self.hurt(e, magic, (100, 230, 255))
+            if bonus("splash"):
+                for other in self.living():
+                    if other is not e:
+                        self.hurt(other, magic * bonus("splash"), (100, 230, 255))
         return e
 
     def hurt(self, e, dmg, color, big=False):
         if e.hp <= 0:
             return
+        dmg *= (0.75 if "armor" in e.mods else 1) * (0.75 if self.wither_t > 0 else 1)
+        dmg = max(1, round(dmg))
         e.hp -= dmg
         e.flash, e.recoil = 0.1, 0.18
-        self.number(e.x, e.rect().top, f"{dmg}{'!' if big else ''}", color, 28 if big else 20)
+        self.number(e.x, e.rect().top, f"{dmg}{'!' if big else ''}", color, 26 if big else 19)
         if e.hp <= 0:
             self.kill(e)
         elif "boss" in e.d:
             self.boss_phase(e)
+
+    def ability(self, i):
+        """Crown shard attacks: keys 1-3, once per battle."""
+        if self.over or self.t < 0.8 or i not in self.hero.shards or i in self.used or not self.living():
+            return False
+        self.used.add(i)
+        st = self.st
+        self.shake = 0.35
+        self.number(320, 60, ABILITIES[i][0].upper() + "!", SHARD_COLORS[i], 28)
+        if i == 0:
+            self.lunge = 0.25
+            self.hurt(self.aim(), (st["dmg"] + st["magic"]) * 5, SHARD_COLORS[0], True)
+        elif i == 1:
+            for e in self.living():
+                self.hurt(e, (st["dmg"] * 1.5 + st["magic"] * 3) * (2 if e.healer else 1), SHARD_COLORS[1], True)
+                self.burst(e, SHARD_COLORS[1])
+        else:
+            self.heal(0.35)
+            for e in self.living():
+                e.frozen = 3.0
+        return True
+
+    def burst(self, e, color):
+        for _ in range(16):
+            self.parts.append([e.x, e.y - 18, random.uniform(-70, 70), random.uniform(-110, 10),
+                               random.uniform(0.3, 0.8), random.choice([color, (255, 255, 255), (255, 230, 120)])])
 
     def boss_phase(self, e):
         """Phase 2 below 66%: summons help. Phase 3 below 33%: enraged."""
@@ -806,63 +1526,75 @@ class Battle:
             free = [i for i in range(3) if i not in used]
             self.enemies = [a for a in self.enemies if a.spot not in free]
             self.enemies += [Enemy(k, i, self.scaling * 0.7) for i, k in zip(free, e.d["boss"])]
-            self.number(e.x, e.rect().top - 10, "TO ME!", (255, 170, 60), 24)
+            self.number(320, 40, "TO ME!", (255, 170, 60), 24)
         elif e.phase == 2 and frac < 0.33:
             e.phase = 3
             e.delay *= 0.75
             self.shake = 0.4
-            self.number(e.x, e.rect().top - 10, "ENRAGED!", (255, 80, 60), 26)
+            self.number(320, 40, "ENRAGED!", (255, 80, 60), 26)
 
     def kill(self, e):
         e.fade = 0.4
-        if self.hero.bonus("frenzy"):
-            self.frenzy = 4.0
+        if self.hero.bonus("radiance"):
+            self.heal(self.hero.bonus("radiance"))
         xp = round(e.d["xp"] * self.scaling ** 0.6)
         self.xp += xp
         self.ups += self.hero.gain_xp(xp)
-        for _ in range(18):
-            self.parts.append([e.x, e.y - 18, random.uniform(-70, 70), random.uniform(-110, 10),
-                               random.uniform(0.3, 0.8), random.choice([(255, 230, 120), (255, 255, 255), (230, 90, 90)])])
-        if random.random() < 0.28:
-            self.drop(e.x, e.y - 40)
+        self.burst(e, (230, 90, 90))
+        if random.random() < 0.55 * (1 + self.st["luck"]):
+            self.drop(e.x, e.y - 20)
 
     def drop(self, x, y):
-        item = make_item(self.ilvl)
+        item = make_item(self.ilvl, luck=self.st["luck"], slots=self.hero.open_slots())
         self.loot.append(item)
         self.hero.give(item)
-        self.number(x, y, "LOOT!", RARITIES[item["rarity"]][1], 22)
+        self.number(x, y, "LOOT!", RARITIES[item["rarity"]][1], 20)
 
     def enemy_attack(self, e):
+        hx = self.HERO[0]
         hurt = [a for a in self.living() if a.hp < a.max]
-        if e.d.get("ai") == "healer" and hurt:
+        if e.healer and hurt and e.silence <= 0:
             a = min(hurt, key=lambda a: a.hp / a.max)
             amount = min(a.max - a.hp, round(9 * self.scaling))
             a.hp += amount
             self.number(a.x, a.rect().top, f"+{amount}", (110, 240, 130))
             return
+        e.lunge = 0.2
+        if self.steps > 0 or random.random() < self.st["dodge"]:
+            self.steps = max(0, self.steps - 1)
+            self.number(hx + 45, 90, "DODGE", (150, 255, 140), 20)
+            self.phantom = bool(self.hero.bonus("phantom"))
+            if self.hero.bonus("riposte"):
+                self.swing(e)
+            return
         # heavy hitters and casters use special attacks: they ignore armor, the shield stops them
         special = e.d.get("ai") in ("heavy", "healer")
-        dmg = max(1, round(e.dmg * (1 if special else 1 - self.st["reduce"])))
-        e.lunge, self.flash = 0.2, 0.08
+        dmg = max(1, e.dmg * (1 if special else 1 - self.st["reduce"]))
+        self.flash = 0.08
         if e.d.get("ai") == "heavy":
             self.shake = 0.35
-        if special and self.shield > 0:
+        if special and self.shield >= 1:
             blocked = min(self.shield, dmg)
             self.shield -= blocked
             dmg -= blocked
-            self.number(150, 70, f"blocked {round(blocked)}", (130, 210, 255), 18)
-            if self.hero.bonus("feedback"):
-                self.hurt(e, max(1, round(blocked * 2)), (130, 230, 255))
+            self.number(hx + 55, 110, f"block {round(blocked)}", (130, 210, 255), 17)
         if dmg >= 1:
-            dmg = round(dmg)
             self.hp -= dmg
-            self.number(130, 95, f"-{dmg}", (215, 120, 255) if special else (255, 100, 90), 20)
+            self.number(hx, 100, f"-{round(dmg)}", (215, 120, 255) if special else (255, 100, 90), 20)
             if self.hero.bonus("thorns"):
-                self.hurt(e, max(1, round(dmg * self.hero.bonus("thorns"))), (170, 230, 120))
-        if self.hero.bonus("wind") and not self.winded and 0 < self.hp < self.st["life"] * 0.3:
-            self.winded = True
-            self.hp = min(self.st["life"], self.hp + round(self.st["life"] * 0.4))
-            self.number(130, 60, "SECOND WIND!", (140, 255, 160), 24)
+                self.hurt(e, dmg * self.hero.bonus("thorns"), (170, 230, 120))
+        if "poison" in e.mods:
+            self.poison_t, self.poison_dps = 4.0, max(self.poison_dps, e.dmg * 0.18)
+        if "wither" in e.mods:
+            self.wither_t = 4.0
+        self.cheat_death()
+
+    def cheat_death(self):
+        hx = self.HERO[0]
+        if self.hp <= 0 and not self.undied and self.hero.bonus("undying"):
+            self.undied = True
+            self.hp = self.st["life"] * self.hero.bonus("undying")
+            self.number(hx, 70, "UNDYING!", (140, 255, 160), 24)
 
     def finish(self, result):
         self.over = result
@@ -875,17 +1607,18 @@ class Battle:
             self.first_clear = True
             self.hero.skill_points += 1
         self.hero.cleared.add(self.node)
-        self.drop(320, 60)
+        for i in range(4 if self.node in SHARD_NODES else 2):
+            self.drop(260 + i * 45, 60)
 
     def update(self, dt):
         self.t += dt
         for name in ("lunge", "flash", "shake"):
             setattr(self, name, max(0, getattr(self, name) - dt))
         for e in self.enemies:
-            for name in ("flash", "recoil", "lunge", "fade"):
+            for name in ("flash", "recoil", "lunge", "fade", "silence"):
                 setattr(e, name, max(0, getattr(e, name) - dt))
         for f in self.floats:
-            f[1] -= 25 * dt
+            f[1] -= 20 * dt
             f[5] -= dt
         for p in self.parts:
             p[0] += p[2] * dt
@@ -908,13 +1641,30 @@ class Battle:
                 else:
                     self.finish("VICTORY")
             return
-        self.frenzy = max(0, self.frenzy - dt)
-        self.shield = min(self.st["shield"], self.shield + self.st["shield"] * self.hero.bonus("recharge") * dt)
-        self.timer += dt * (1.4 if self.frenzy else 1)
-        if self.timer >= 1 / self.st["aspd"]:
+        st, bonus = self.st, self.hero.bonus
+        self.heal(bonus("regen") * dt)
+        self.wither_t = max(0, self.wither_t - dt)
+        if self.poison_t > 0:
+            self.poison_t -= dt
+            self.hp -= self.poison_dps * dt
+            self.cheat_death()
+            if self.poison_t <= 0:
+                self.poison_dps = 0.0
+        if bonus("fireball"):
+            self.fire_t += dt
+            if self.fire_t >= bonus("fireball"):
+                self.fire_t = 0
+                for e in self.living():
+                    self.hurt(e, st["magic"] * 1.5 + st["dmg"] * 0.6, (255, 140, 50))
+                    self.burst(e, (255, 130, 40))
+        self.timer += dt * (1 + (bonus("opening") if self.t < 4.8 else 0))
+        if self.timer >= 1 / st["aspd"] and self.living():
             self.timer = 0
             self.strike()
         for e in self.living():
+            if e.frozen > 0:
+                e.frozen -= dt
+                continue
             e.timer += dt
             if e.timer >= e.delay and self.hp > 0 and e.hp > 0:
                 e.timer = 0
@@ -924,8 +1674,10 @@ class Battle:
         """Draws onto ui.s, which is the 640x200 view while this runs."""
         s = ui.s
         s.blit(backdrop(self.region), (0, 0))
+        ambient(s, self.region, pygame.time.get_ticks() / 1000)
         slide = max(0, 1 - self.t / 0.7) ** 2
         tip = None
+        labels = []
         for e in sorted(self.enemies, key=lambda e: e.y):
             if e.hp <= 0 and e.fade <= 0:
                 continue
@@ -933,44 +1685,61 @@ class Battle:
             y = e.y + math.sin(e.lunge * 15.7) * 12
             img = enemy_sprite(e.kind, e.scale, e.flash > 0)
             w = img.get_width()
-            pygame.draw.ellipse(s, shade(REGIONS[self.region][4], -25), (x - w * 0.45, y - 5, w * 0.9, 10))
+            pygame.draw.ellipse(s, shade(REGIONS[self.region][3], -62), (x - w * 0.45, y - 5, w * 0.9, 10))
             if e.hp <= 0 and int(e.fade * 20) % 2:
                 continue
-            s.blit(img, img.get_rect(midbottom=(x, y + int(math.sin(self.t * 4 + e.x) * 1.5))))
-            top = max(14, y - img.get_height() - 6)
+            bob = 0 if e.frozen > 0 else int(math.sin(self.t * 4 + e.x) * 1.5)
+            s.blit(img, img.get_rect(midbottom=(x, y + bob)))
+            if e.frozen > 0:
+                pygame.draw.ellipse(s, (170, 225, 255), (x - w * 0.55, y - img.get_height() - 2, w * 1.1, img.get_height() + 6), 2)
+            top = max(44, y - img.get_height() - 6)
             if e.hp > 0:
-                bw = 80 if "boss" in e.d else 44
+                for j, mod in enumerate(sorted(e.mods)):
+                    mod_icon(s, int(x) - (len(e.mods) - 1) * 8 + j * 16, int(top) - 9, mod)
+                bw = 70 if "boss" in e.d else 44
                 ui.bar((x - bw // 2, top, bw, 4), e.hp / e.max, (225, 75, 75))
                 if e.d.get("ai") == "heavy" and e.timer > e.delay - 1.2:
                     ui.bar((x - bw // 2, top + 6, bw, 2), (e.timer - e.delay + 1.2) / 1.2, (255, 160, 40))
-                    ui.text("SMASH!", (x, top - 8), (255, 150, 50), 18, "center")
-                if e.d.get("ai") == "healer":
-                    ui.text("+", (x + bw // 2 + 6, top + 2), (110, 240, 130), 22, "center")
+                    labels.append(("SMASH!", (x, top - (23 if e.mods else 8)), (255, 150, 50)))
+                if e.healer:
+                    pygame.draw.rect(s, (110, 240, 130), (x + bw // 2 + 4, top + 1, 7, 3))
+                    pygame.draw.rect(s, (110, 240, 130), (x + bw // 2 + 6, top - 1, 3, 7))
                 if e is self.target:
                     ax, ay = x - bw // 2 - 9, top + 2 + math.sin(self.t * 8) * 2
                     pygame.draw.polygon(s, (255, 230, 80), [(ax - 5, ay - 6), (ax + 5, ay), (ax - 5, ay + 6)])
                 if e.rect().collidepoint(mouse):
-                    tip = [e.d["name"], f"HP {e.hp}/{e.max}", "Click to target"]
-        hx = 130 - slide * 220 + math.sin(self.lunge * 15.7) * 55
-        hy = 192 - math.sin(self.lunge * 15.7) * 16
-        pygame.draw.ellipse(s, shade(REGIONS[self.region][3], -50), (hx - 42, hy - 9, 84, 15))
-        img = hero_sprite(self.hero.look, self.hero.gear, 5, self.flash > 0)
+                    tip = [e.d["name"], f"HP {max(0, e.hp)}/{e.max}"] + e.traits() + ["Click to target"]
+        hx = self.HERO[0] - slide * 220 + math.sin(self.lunge * 15.7) * 55
+        hy = self.HERO[1] - math.sin(self.lunge * 15.7) * 16
+        pygame.draw.ellipse(s, shade(REGIONS[self.region][3], -62), (hx - 36, hy - 8, 72, 13))
+        img = hero_sprite(self.hero.look, self.hero.gear, 4, self.flash > 0)
         s.blit(img, img.get_rect(midbottom=(hx, hy + int(math.sin(self.t * 3) * 1.5))))
         if self.shield >= 1:                  # energy bubble
-            r = pygame.Rect(0, 0, 118, 150 + int(math.sin(self.t * 5) * 3))
-            r.midbottom = (hx, hy + 6)
+            r = pygame.Rect(0, 0, 96, 118 + int(math.sin(self.t * 5) * 3))
+            r.midbottom = (hx, hy + 5)
             pygame.draw.ellipse(s, (110, 200, 255), r, 2)
             pygame.draw.arc(s, (230, 250, 255), r.inflate(-8, -8), 1.7, 2.8, 2)
+        ill = [m for m, t in (("poison", self.poison_t), ("wither", self.wither_t)) if t > 0]
+        for j, mod in enumerate(ill):         # your own ailments sit above your head
+            ix, iy = int(hx) - (len(ill) - 1) * 8 + j * 16, int(hy) - 118
+            mod_icon(s, ix, iy, mod)
+            if abs(mouse[0] - ix) < 8 and abs(mouse[1] - iy) < 8:
+                tip = [MODS[mod][0], "Poisoned: losing health." if mod == "poison" else "Withered: your damage is 25% lower."]
         for p in self.parts:
             pygame.draw.rect(s, p[5], (int(p[0]), int(p[1]), 3, 3))
-        for f in self.floats:
+        busy = [(f[0], f[1]) for f in self.floats]
+        for msg, pos, color in labels:        # warnings give way to damage numbers
+            if not any(abs(bx - pos[0]) < 40 and abs(by - pos[1]) < 13 for bx, by in busy):
+                ui.text(msg, pos, color, 17, "center")
+        for f in self.floats if not self.over else []:
             ui.text(f[2], (f[0], f[1]), f[3], f[4], "center")
-        ui.text(f"{self.name}   Wave {self.wave + 1}/{len(self.waves)}", (8, 6), size=18)
-        ui.text(f"HP {max(0, self.hp)}/{self.st['life']}", (8, 22))
-        ui.bar((8, 36, 170, 7), self.hp / self.st["life"], (90, 210, 100))
+        ui.panel((4, 4, 180, 58 if self.st["shield"] else 42), (30, 24, 46))
+        ui.text(f"{self.name}  -  Wave {self.wave + 1}/{len(self.waves)}", (11, 10), (255, 225, 140), 15)
+        ui.text(f"HP {max(0, round(self.hp))}/{self.st['life']}", (11, 23), size=15)
+        ui.bar((11, 36, 166, 5), self.hp / self.st["life"], (90, 210, 100))
         if self.st["shield"]:
-            ui.text(f"Shield {round(self.shield)}", (8, 47), (130, 210, 255))
-            ui.bar((8, 61, 170, 4), self.shield / self.st["shield"], (110, 200, 255))
+            ui.text(f"Shield {round(self.shield)}", (11, 44), (130, 210, 255), 14)
+            ui.bar((80, 47, 97, 4), self.shield / self.st["shield"], (110, 200, 255))
         if self.t < 0.45:  # screen wipe
             k = 1 - self.t / 0.45
             for i in range(10):
@@ -979,13 +1748,17 @@ class Battle:
 
 
 # ===================== GAME =====================
-TABS = [("map", "Map [M]", pygame.K_m), ("attr", "Stats [A]", pygame.K_a),
-        ("skill", "Skills [K]", pygame.K_k), ("forge", "Forge [F]", pygame.K_f)]
+TABS = [("map", "Map [M]", pygame.K_m), ("attr", "Stats [A]", pygame.K_a), ("skill", "Skills [K]", pygame.K_k),
+        ("forge", "Forge [F]", pygame.K_f), ("settings", "Options [O]", pygame.K_o)]
+NUMBER_KEYS = [pygame.K_1, pygame.K_2, pygame.K_3, pygame.K_4, pygame.K_5, pygame.K_6, pygame.K_7]
 
 
 class Game:
     def __init__(self, screen):
         self.ui = UI(screen)
+        data = Storage.read()
+        self.saved = data if data and "hero" in data else None
+        self.brightness = (self.saved or {}).get("brightness", 1.0)
         self.hero = Hero()
         self.state, self.tab, self.battle = "title", "map", None
         self.sel = None            # pinned item
@@ -996,10 +1769,24 @@ class Game:
         self.confirm = None
         self.celebrate, self.celebrate_t = None, 0.0
         self.reveal, self.reveal_t = None, 0.0     # region waiting to be uncovered
-        self.t, self.fade = 0.0, 1.0
+        self.t, self.fade, self.dt = 0.0, 1.0, 0.0
+        self.save_t, self.save_note, self.wipe_armed = 0.0, "Not saved yet this session.", False
+        self.hold = 0.0
 
     def say(self, msg, secs=2.0):
         self.popup, self.popup_t = msg, secs
+
+    def save(self):
+        """Safe to call any time; does nothing before a hero exists."""
+        if self.state not in ("play", "ending"):
+            return
+        data = {"hero": self.hero.to_data(), "brightness": self.brightness}
+        if Storage.write(data):
+            self.saved = data
+            self.save_note = "Progress saved."
+        else:
+            self.save_note = "SAVE FAILED - check disk or browser storage."
+        self.save_t = 0
 
     def go(self, state):
         self.state, self.sel, self.fade = state, None, 1.0
@@ -1010,6 +1797,7 @@ class Game:
             self.battle = None
 
     def start_battle(self, node):
+        self.hero.peak = max(self.hero.peak, NODES[node][4])
         self.battle = Battle(self.hero, node)
         self.tab, self.node, self.fade = "map", None, 0.6
 
@@ -1017,6 +1805,7 @@ class Game:
     def gear_changed(self):
         if self.battle and not self.battle.over:
             self.battle.refresh()
+        self.save()
 
     def do_equip(self, item):
         if item in self.hero.bag:
@@ -1037,28 +1826,32 @@ class Game:
             self.confirm = item
             self.say(f"Scrap this {RARITIES[item['rarity']][0]} item? Press scrap again.")
             return
-        value = scrap_value(item)
-        earned = self.hero.scrap(item)
+        was_ready = self.hero.forge_ready()
+        value = self.hero.scrap(item)
         self.sel = self.confirm = None
-        if earned:
-            self.say("FORGE REWARD:  " + ", ".join(earned), 3.0)
+        if self.hero.forge_ready() and not was_ready:
+            self.say("Forge is full! Open the Forge [F] to claim your reward.", 3.0)
         else:
             self.say(f"+{value} scrap", 0.8)
+        self.save()
 
     # ---------- screens ----------
-    def title(self):
+    def title(self, keys):
         ui, s = self.ui, self.ui.s
-        s.fill((20, 14, 36))
+        for y in range(0, H, 6):
+            s.fill((18 + y // 18, 12 + y // 30, 34 + y // 9), (0, y, W, 6))
         for i in range(90):
             if math.sin(self.t * 2 + i) > -0.5:
-                s.set_at(((i * 97) % W, (i * 53) % 260), (190, 180, 230))
-        cy = 54 + math.sin(self.t * 2) * 3
+                s.set_at(((i * 97) % W, (i * 53) % 250), (200, 190, 240))
+        for x in range(-80, W, 120):
+            pygame.draw.polygon(s, (30, 22, 52), [(x, H), (x + 90, 262 + (x % 37)), (x + 190, H)])
+        cy = 50 + math.sin(self.t * 2) * 3
         pts = [(288, cy + 24), (284, cy - 8), (302, cy + 6), (320, cy - 18), (338, cy + 6), (356, cy - 8), (352, cy + 24)]
         pygame.draw.polygon(s, (230, 175, 50), pts)
         pygame.draw.polygon(s, (255, 230, 130), pts, 2)
         for i, x in enumerate((302, 320, 338)):
             draw_shard(s, x, cy + 14, i, True, 6)
-        for word, y, px in (("THE TRIUNE", 105, 8), ("CROWN", 170, 11)):
+        for word, y, px in (("THE TRIUNE", 98, 8), ("CROWN", 163, 11)):
             x = (W - (len(word) * 6 - 1) * px) // 2
             for ch in word:
                 for row, bits in enumerate(GLYPHS.get(ch, "").split()):
@@ -1068,8 +1861,22 @@ class Game:
                             pygame.draw.rect(s, (80, 40, 40), r.move(2, 3))
                             pygame.draw.rect(s, (255, 235 - row * 17, 140 - row * 14), r)
                 x += 6 * px
-        if ui.button((260, 280, 120, 26), "Begin Quest"):
-            self.go("create")
+        if not self.saved:
+            if ui.button((250, 272, 140, 26), "Begin Quest [Enter]") or pygame.K_RETURN in keys:
+                self.hero = Hero()
+                self.go("create")
+            return
+        if ui.button((250, 262, 140, 26), "Continue [Enter]") or pygame.K_RETURN in keys:
+            self.hero = Hero.from_data(self.saved["hero"])
+            self.tab, self.battle = "map", None
+            self.go("play")
+        elif ui.button((250, 296, 140, 24), "Erase save?" if self.wipe_armed else "New Game"):
+            if self.wipe_armed:
+                self.hero, self.wipe_armed = Hero(), False
+                self.go("create")
+            else:
+                self.wipe_armed = True
+                self.say("This replaces your saved hero. Click again to confirm.", 3.0)
 
     def create(self, keys):
         ui, h = self.ui, self.hero
@@ -1079,8 +1886,9 @@ class Game:
         bare = {s: None for s in SLOTS}
         show = bare
         if (self.t % 6) > 3:      # preview how the favourite colour looks on gear
-            show = {s: {"slot": s, "kind": k, "ilvl": 4, "rarity": 1}
-                    for s, k in zip(SLOTS, ("Sword", "Kite Shield", "Mail", "Band"))}
+            show = {**bare, **{s: {"slot": s, "kind": k, "ilvl": 4, "rarity": 1}
+                    for s, k in (("weapon", "Sword"), ("shield", "Kite Shield"), ("chest", "Mail"),
+                                 ("gloves", "Gloves"), ("orb", "Orb"))}}
         img = hero_sprite(h.look, show, 7)
         ui.s.blit(img, img.get_rect(center=(170, 165)))
         ui.text("with gear" if show is not bare else "starting out", (170, 284), (160, 150, 185), anchor="center")
@@ -1098,28 +1906,37 @@ class Game:
         if ui.button((120, 316, 110, 26), "Randomize [R]") or pygame.K_r in keys:
             h.look = {k: random.randrange(len(v)) for k, v in LOOK_OPTIONS.items()}
         if ui.button((390, 316, 130, 26), "Begin [Enter]") or pygame.K_RETURN in keys:
+            self.battle, self.tab, self.cam, self.cam_to = None, "map", 0.0, 0.0
             self.go("play")
+            self.save()
             self.say(INTRO[-1] + " Train in the yard!", 4.0)
 
     def top_bar(self):
         ui, h = self.ui, self.hero
         pygame.draw.rect(ui.s, (18, 14, 30), (0, 0, W, 20))
+        ready = {"attr": h.points > 0, "forge": h.forge_ready(),
+                 "skill": any(h.skill_ready(k) and h.skill_points >= SKILLS[k][3] for k in SKILLS)}
         for i, (tab, label, _) in enumerate(TABS):
             if tab == "map" and self.battle:
                 label = "Battle [M]"
-            if tab == "attr" and h.points:
-                label = f"Stats [A] +{h.points}"
-            if tab == "skill" and h.skill_points:
-                label = f"Skills [K] +{h.skill_points}"
-            if ui.button((2 + i * 80, 1, 77, 17), label, active=self.tab == tab):
+            r = pygame.Rect(2 + i * 66, 1, 63, 17)
+            if ui.button(r, label, active=self.tab == tab, size=14):
                 self.open_tab(tab)
-        ui.text(f"Lv {h.level}", (330, 5), (140, 200, 255))
-        ui.bar((370, 7, 120, 6), h.xp / h.xp_need(), (90, 160, 255))
-        if ui.over((330, 0, 165, 20)):
+            if ready.get(tab):
+                pulse = 190 + int(math.sin(self.t * 6) * 60)
+                pygame.draw.rect(ui.s, (255, pulse, 80), r.inflate(2, 2), 2, border_radius=4)
+        ui.text(f"Lv {h.level}", (338, 5), (140, 200, 255))
+        ui.bar((376, 7, 112, 6), h.xp / h.xp_need(), (90, 160, 255))
+        if ui.over((336, 0, 155, 20)):
             ui.tip = [f"XP {h.xp}/{h.xp_need()}", f"Each level gives {POINTS_PER_LEVEL} attribute points."]
         ui.text(f"Crown {len(h.shards)}/3", (570, 5), (255, 220, 120), anchor="topright")
         for i in range(3):
             draw_shard(ui.s, 586 + i * 18, 10, i, i in h.shards, 8)
+
+    def node_label(self, msg, x, y, color):
+        w = self.ui.font(15).size(msg)[0] + 10
+        pygame.draw.rect(self.ui.s, (24, 18, 32), (x - w // 2, y - 7, w, 14), border_radius=6)
+        self.ui.text(msg, (x, y), color, 15, "center")
 
     def map_view(self, keys, mouse):
         ui, h = self.ui, self.hero
@@ -1127,16 +1944,15 @@ class Game:
         inside = s.get_rect().collidepoint(mouse)
         held = pygame.key.get_pressed()
         self.cam_to += (held[pygame.K_RIGHT] - held[pygame.K_LEFT]) * 7
-        for i, k in enumerate((pygame.K_1, pygame.K_2, pygame.K_3)):
-            if k in keys:
-                if i < h.visible_regions():
-                    self.cam_to = (0, 440, 880)[i]
-        if ui.down and self.drag is not None:
+        for i, k in enumerate(NUMBER_KEYS[:3]):
+            if k in keys and i < h.visible_regions():
+                self.cam_to = (0, 440, 880)[i]
+        if self.node is None and ui.down and self.drag is not None:
             self.cam_to -= mouse[0] - self.drag
             self.cam = self.cam_to
             self.drag = mouse[0]
         else:
-            self.drag = mouse[0] if ui.down and inside and not self.node_panel_rect(mouse) else None
+            self.drag = mouse[0] if ui.down and inside else None
         if self.reveal is not None and self.reveal_t == 0:
             self.cam_to, self.reveal_t = REGION_X[self.reveal] - (60 if self.reveal < 3 else 0), 2.0
         edge = MAP_W if h.visible_regions() == 4 else REGION_X[3]
@@ -1145,18 +1961,19 @@ class Game:
         cam = int(self.cam)
         visible = h.visible_regions()
         s.blit(world_map(min(3, visible)), (-cam, 0))
-        for n, node in enumerate(NODES):
-            if node[1] >= visible:
-                continue
+        for n, node in enumerate(NODES):                       # dirt roads
             parent = node[5] if node[5] is not None else (0 if n == 1 else None)
-            if parent is None:
+            if parent is None or node[1] >= visible:
                 continue
-            a, b = pygame.Vector2(NODES[parent][2]), pygame.Vector2(node[2])
+            pts = [(p.x - cam, p.y) for p in road_points(NODES[parent][2], node[2])]
             open_ = h.unlocked(n)
-            for j in range(int(a.distance_to(b) // 8) + 1):
-                p = a.lerp(b, j * 8 / max(8, a.distance_to(b))) if a != b else a
-                pygame.draw.circle(s, (250, 225, 150) if open_ else (60, 50, 60), (p.x - cam, p.y), 2)
-        block = self.node_panel_rect(mouse)
+            for radius, color in ((5, (70, 48, 34)), (3, (214, 178, 116) if open_ else (112, 100, 96))):
+                for p in pts:
+                    pygame.draw.circle(s, color, p, radius)
+            if open_:
+                p = pts[int(self.t * 12 + n) % len(pts)]
+                pygame.draw.circle(s, (255, 245, 190), p, 2)
+        busy = self.node is not None
         for n, (name, reg, (x, y), *_) in enumerate(NODES):
             x -= cam
             if not -40 < x < W + 40 or reg >= visible:
@@ -1179,9 +1996,11 @@ class Game:
             if open_ and not done:
                 g = int(rad + (10 if boss else 4) + math.sin(self.t * 5) * 2)
                 pygame.draw.circle(s, (255, 240, 130), (x, y), g, 2)
-            pygame.draw.circle(s, (20, 16, 28), (x, y + 2), rad + 1)
+            pygame.draw.ellipse(s, (30, 24, 36), (x - rad - 2, y + rad - 4, rad * 2 + 5, 9))
+            pygame.draw.circle(s, (20, 16, 28), (x, y), rad + 2)
             col = (80, 180, 90) if done else ((200, 60, 60) if boss else (240, 180, 60)) if open_ else (95, 90, 105)
-            pygame.draw.circle(s, col, (x, y), rad)
+            pygame.draw.circle(s, shade(col, -40), (x, y), rad)
+            pygame.draw.circle(s, col, (x, y - 2), rad - 2)
             pygame.draw.circle(s, (255, 240, 200), (x, y), rad, 1)
             if boss:
                 gold = (255, 220, 80) if open_ else (150, 140, 120)
@@ -1195,68 +2014,80 @@ class Game:
                 pygame.draw.arc(s, (40, 36, 48), (x - 3, y - 6, 7, 10), 0, math.pi, 2)
             if shard is not None:
                 draw_shard(s, x, y - 44 + math.sin(self.t * 3) * 3, shard, True, 11)
-                tag = "SHARD CLAIMED" if shard in h.shards else "CROWN SHARD"
-                ui.panel((x - 45, y + 38, 90, 14), (50, 30, 50), SHARD_COLORS[shard])
-                ui.text(tag, (x, y + 45), (255, 230, 140), 15, "center")
-            ui.text(name, (x, y + rad + (16 if boss else 9)), (255, 255, 255) if open_ else (190, 185, 200), 15, "center")
-            if (mouse[0] - x) ** 2 + (mouse[1] - y) ** 2 < (rad + 4) ** 2 and not block:
-                ui.tip = [name, f"Recommended power {self.node_power(n)}", "Click to select" if open_ else "Locked"]
-                if ui.click and open_:
-                    ui.click = False
-                    self.node = n
+            if not busy:
+                self.node_label(name, x, y + rad + (15 if boss else 10), (255, 255, 255) if open_ else (180, 175, 195))
+                if shard is not None:
+                    tag = "SHARD CLAIMED" if shard in h.shards else "CROWN SHARD"
+                    ui.panel((x - 45, y + 38, 90, 14), (50, 30, 50), SHARD_COLORS[shard])
+                    ui.text(tag, (x, y + 45), (255, 230, 140), 14, "center")
+                if (mouse[0] - x) ** 2 + (mouse[1] - y) ** 2 < (rad + 4) ** 2:
+                    ui.tip = [name, f"Recommended power {self.node_power(n)}", "Click to select" if open_ else "Locked"]
+                    if ui.click and open_:
+                        ui.click = False
+                        self.node = n
+        if busy:
+            self.node_panel(keys)
+            return
         for reg, x in enumerate((8, 505, 945, 1395)):
             if reg < visible:
-                ui.text(REGIONS[reg][0].upper(), (x - cam, 6), (255, 230, 160), 20)
+                if -4 <= x - cam < W - 130:
+                    ui.text(REGIONS[reg][0].upper(), (x - cam, 6), (255, 230, 160), 20)
             elif reg < 3:
                 cx = REGION_X[reg] + (150 if reg == 1 else 210) - cam
-                ui.text("UNEXPLORED", (cx, 124), (215, 215, 225), 22, "center")
-                ui.text("Claim the previous crown shard", (cx, 140), (180, 180, 195), 15, "center")
+                if 100 < cx < W - 100:
+                    ui.text("UNEXPLORED", (cx, 124), (215, 215, 225), 22, "center")
+                    ui.text("Claim the previous crown shard", (cx, 140), (185, 185, 200), 15, "center")
         if self.reveal is not None and self.reveal_t > 0:     # fog lifting off a new region
             self.reveal_t -= self.dt
             fog = _cache.get("fog") or _cache.setdefault("fog", pygame.Surface((W, VIEW.h)))
             fog.fill((120, 120, 135))
             fog.set_alpha(int(220 * max(0, self.reveal_t - 0.6) / 1.4))
             s.blit(fog, (0, 0))
-            ui.text(f"{REGIONS[self.reveal][0].upper()} REVEALED", (320, 60), (255, 235, 140), 36, "center")
+            ui.panel((130, 40, 380, 34))
+            ui.text(f"{REGIONS[self.reveal][0].upper()} REVEALED", (320, 57), (255, 235, 140), 30, "center")
             if self.reveal_t <= 0:
                 self.reveal, self.reveal_t = None, 0.0
-        ui.text("Drag or arrow keys to look around  |  1 2 3 jump to region", (W // 2, 190), (230, 225, 240), 15, "center")
         for x, d, arrow in ((4, -220, "<"), (616, 220, ">")):
-            if ui.button((x, 90, 20, 26), arrow):
+            if ui.button((x, 178, 20, 18), arrow):
                 self.cam_to += d
-        if self.node is not None:
-            n = self.node
-            name, reg, _, _, ilvl, _, waves = NODES[n]
-            r = pygame.Rect(self.panel_x(), 24, 214, 150)
-            ui.panel(r)
-            ui.text(name, (r.x + 10, r.y + 10), (255, 220, 120), 20)
-            mine, rec = self.power(), self.node_power(n)
-            ui.text(f"Power {rec}   (yours {mine})", (r.x + 10, r.y + 28), (110, 230, 110) if mine >= rec else (240, 110, 100))
-            foes = sorted({ENEMIES[k]["name"] for wave in waves for k in wave})
-            for i, f in enumerate(foes[:4]):
-                ui.text("- " + f, (r.x + 10, r.y + 44 + i * 11))
-            ui.text(f"{len(waves)} waves, level {ilvl} loot", (r.x + 10, r.y + 91), (180, 170, 200))
-            best = len(drop_weights(ilvl)) - 1
-            ui.text(f"Best drop: {RARITIES[best][0]}", (r.x + 10, r.y + 115), RARITIES[best][1])
-            if n in SHARD_NODES:
-                ui.text("Guards a crown shard", (r.x + 10, r.y + 104), SHARD_COLORS[SHARD_NODES[n]])
-            if ui.button((r.x + 10, r.bottom - 28, 130, 20), "Start [Space]") or pygame.K_SPACE in keys:
-                self.start_battle(n)
-            elif ui.button((r.x + 148, r.bottom - 28, 56, 20), "Close"):
-                self.node = None
 
-    def panel_x(self):
-        return 400 if NODES[self.node][2][0] - self.cam < 330 else 26
-
-    def node_panel_rect(self, mouse):
-        return self.node is not None and pygame.Rect(self.panel_x(), 24, 214, 150).collidepoint(mouse)
-
-    def power(self):
-        st = self.hero.stats()
-        return round(math.sqrt(st["dps"] * st["ehp"]))
+    def node_panel(self, keys):
+        ui, h, n = self.ui, self.hero, self.node
+        s = ui.s
+        veil = _cache.get("dim") or _cache.setdefault("dim", pygame.Surface((W, VIEW.h)))
+        veil.set_alpha(110)
+        s.blit(veil, (0, 0))
+        name, reg, (nx, _), _, ilvl, _, waves = NODES[n]
+        r = pygame.Rect(390 if nx - self.cam < 320 else 20, 10, 230, 180)
+        ui.panel(r)
+        x = r.x + 12
+        ui.text(name, (x, r.y + 10), (255, 220, 120), 21)
+        mine, rec = h.power(), self.node_power(n)
+        ui.text(f"Power {rec}   (yours {mine})", (x, r.y + 29), (110, 230, 110) if mine >= rec else (240, 110, 100))
+        foes = sorted({ENEMIES[k.split(":")[0]]["name"] for wave in waves for k in wave if k[0] != "+"})
+        threats = sorted({m for wave in waves for k in wave for m in
+                          ([k[1:]] if k[0] == "+" else k.split(":")[1:])})
+        if len(foes) > 4:
+            foes = foes[:3] + [f"and {len(foes) - 3} more"]
+        for i, f in enumerate(foes):
+            ui.text("- " + f, (x, r.y + 45 + i * 12))
+        ui.text(f"{len(waves)} waves, level {ilvl} loot", (x, r.y + 97), (180, 170, 200))
+        best = len(drop_weights(ilvl)) - 1
+        ui.text(f"Best drop: {RARITIES[best][0]}", (x, r.y + 112), RARITIES[best][1])
+        for j, mod in enumerate(threats):
+            ix, iy = r.right - 20 - j * 18, r.y + 102
+            mod_icon(s, ix, iy, mod)
+            if ui.over((ix - 8, iy - 8, 16, 16)):
+                ui.tip = [MODS[mod][0], MODS[mod][2]]
+        if n in SHARD_NODES:
+            ui.text("Guards a crown shard", (x, r.y + 130), SHARD_COLORS[SHARD_NODES[n]])
+        if ui.button((x, r.bottom - 28, 138, 20), "Start [Space]") or pygame.K_SPACE in keys:
+            self.start_battle(n)
+        elif ui.button((x + 146, r.bottom - 28, 60, 20), "Close") or pygame.K_ESCAPE in keys:
+            self.node = None
 
     def node_power(self, n):
-        return round(45 * NODES[n][3] * (1.8 if n == FINAL_NODE else 1.15 if n in SHARD_NODES else 1))
+        return round(40 * NODES[n][3] * (1.8 if n == FINAL_NODE else 1.15 if n in SHARD_NODES else 1))
 
     def battle_view(self, keys, mouse):
         ui, b = self.ui, self.battle
@@ -1267,21 +2098,36 @@ class Game:
         if tip:
             ui.tip = tip
         if not b.over:
-            if ui.button((540, 176, 92, 19), "Retreat [Esc]") or pygame.K_ESCAPE in keys:
+            on_button = False
+            for i, (name, short, desc) in enumerate(ABILITIES):
+                r = pygame.Rect(404 + i * 77, 176, 73, 20)
+                owned, used = i in self.hero.shards, i in b.used
+                label = f"{i + 1} {short}" if owned and not used else f"{i + 1} used" if used else f"{i + 1} locked"
+                pressed = ui.button(r, label, owned and not used, size=15)
+                if owned and not used:
+                    pygame.draw.rect(ui.s, SHARD_COLORS[i], r, 2, border_radius=3)
+                if ui.over(r):
+                    on_button = True
+                    ui.tip = [name if owned else "Locked crown shard attack", desc if owned else "Claim this shard to unlock it.", "Once per battle."]
+                if pressed or NUMBER_KEYS[i] in keys:
+                    b.ability(i)
+            if ui.button((540, 6, 94, 18), "Retreat [Esc]", size=15) or pygame.K_ESCAPE in keys:
                 self.battle = None
-            elif ui.click and ui.s.get_rect().collidepoint(mouse):
+                self.save()
+            elif ui.click and ui.s.get_rect().collidepoint(mouse) and not on_button:
                 b.click(mouse)
             return
-        ui.panel((170, 34, 300, 132))
+        ui.panel((170, 30, 300, 136))
         won = b.over == "VICTORY"
-        ui.text(b.over, (320, 54), (255, 220, 90) if won else (240, 100, 100), 34, "center")
-        ui.text(f"XP +{b.xp}    Drops: {len(b.loot)} (in your loot)", (320, 78), anchor="center")
+        ui.text(b.over, (320, 50), (255, 220, 90) if won else (240, 100, 100), 34, "center")
+        ui.text(f"XP +{b.xp}    Drops: {len(b.loot)} (in your loot)", (320, 75), anchor="center")
         msg = (f"LEVEL UP!  +{b.ups * POINTS_PER_LEVEL} attribute points" if b.ups
                else "" if won else "Train, upgrade gear, and try again.")
-        ui.text(msg, (320, 94), (140, 220, 255), anchor="center")
+        if msg:
+            ui.text(msg, (320, 93), (140, 220, 255), anchor="center")
         if b.first_clear:
             ui.text("First clear!  +1 SKILL POINT", (320, 110), (210, 160, 255), anchor="center")
-        elif won and b.node == 0:
+        elif won and b.node == 0 and 1 not in self.hero.cleared:
             ui.text("Mossy Gate awaits when you're stronger.", (320, 110), (200, 190, 215), anchor="center")
         if ui.button((190, 132, 125, 22), "Fight again [Space]") or pygame.K_SPACE in keys:
             self.start_battle(b.node)
@@ -1292,98 +2138,152 @@ class Game:
         ui, h = self.ui, self.hero
         ui.s.fill((26, 20, 40))
         st = h.stats()
-        ui.panel((8, 8, 330, 184))
-        ui.text(f"ATTRIBUTES     Points: {h.points}", (20, 18), (255, 220, 120), 20)
-        values = {"life": f"{st['life']}", "dmg": f"{st['dmg']}", "armor": f"{st['armor']}", "aspd": f"{st['aspd']:.2f}/s"}
-        plain = {"life": f"Max Life {st['life']}: damage you can take before falling.",
-                 "dmg": f"Damage {st['dmg']}: dealt by each hit.",
-                 "armor": f"Armor {st['armor']}: reduces damage taken by {st['reduce']:.0%}.",
-                 "aspd": f"You attack every {1 / st['aspd']:.2f} seconds."}
-        for i, key in enumerate(ATTRS):
-            y = 42 + i * 34
-            ui.text(f"[{i + 1}]  {ATTRS[key][0].replace(' %', '')}", (20, y + 6), size=18)
-            ui.text(values[key], (260, y + 6), size=18, anchor="topright")
-            if ui.over((16, y, 250, 22)):
-                ui.tip = [plain[key]]
-            r = pygame.Rect(290, y, 28, 22)
+        ui.panel((8, 4, 330, 192))
+        ui.text(f"ATTRIBUTES     Points: {h.points}", (20, 11), (255, 220, 120), 19)
+        for i, (key, (name, _, gain, help_)) in enumerate(ATTRS.items()):
+            y = 28 + i * 23
+            ui.text(f"[{i + 1}]  {name}", (20, y + 5), size=17)
+            val = f"{st[key]:.2f}/s" if key == "aspd" else f"{st[key]}"
+            ui.text(val, (270, y + 5), size=17, anchor="topright")
+            if ui.over((16, y, 262, 20)):
+                extra = {"armor": f"Reduces damage taken by {st['reduce']:.0%}.",
+                         "agility": f"Dodge chance {st['dodge']:.0%}.",
+                         "divinity": f"Crit {st['crit']}%, loot luck +{st['luck']:.0%}.",
+                         "aspd": f"One attack every {1 / st['aspd']:.2f}s."}.get(key)
+                ui.tip = [f"{name} {val}", help_] + ([extra] if extra else [])
+            r = pygame.Rect(292, y + 1, 30, 20)
             if ui.over(r):
                 n = h.stats(extra=key)
-                ui.tip = [f"Next point: +{ATTRS[key][1]} {ATTRS[key][0]}",
+                ui.tip = [f"Next point: +{gain}{'%' if key == 'aspd' else ''} {name}",
                           f"Eff. DPS {st['dps']:.1f} -> {n['dps']:.1f}",
                           f"Eff. Health {st['ehp']:.0f} -> {n['ehp']:.0f}"]
-            if (ui.button(r, "+", h.points > 0) or (pygame.K_1 + i) in keys) and h.points > 0:
+                if key == "agility":
+                    ui.tip.append(f"Dodge {st['dodge']:.1%} -> {n['dodge']:.1%}")
+                if key == "divinity":
+                    ui.tip.append(f"Loot luck {st['luck']:.1%} -> {n['luck']:.1%}")
+            if (ui.button(r, "+", h.points > 0) or NUMBER_KEYS[i] in keys) and h.points > 0:
                 h.points -= 1
                 h.spent[key] += 1
                 self.gear_changed()
-        ui.panel((348, 8, 284, 184))
-        ui.text("SUMMARY", (360, 18), (255, 220, 120), 20)
+        ui.panel((348, 4, 284, 192))
+        ui.text("SUMMARY", (360, 11), (255, 220, 120), 19)
         rows = [("Crit chance", f"{st['crit']}%", f"{st['crit']}% of hits deal x{st['critx']} damage."),
-                ("Effective DPS", f"{st['dps']:.1f}", "Average damage per second, crits included."),
-                ("Effective Health", f"{st['ehp']:.0f}", "Raw damage needed to kill you after armor."),
+                ("Effective DPS", f"{st['dps']:.1f}", "Average damage per second."),
+                ("Effective Health", f"{st['ehp']:.0f}", "Damage needed to kill you, after armor and dodge."),
                 ("Damage reduction", f"{st['reduce']:.0%}", f"armor / (armor + {ARMOR_K})"),
-                ("Power", f"{self.power()}", "Overall strength; compare with map locations."),
-                ("Shield", f"{st['shield']}", "Blocks special (purple) damage. Learn Energy Shield in Skills.")]
+                ("Dodge chance", f"{st['dodge']:.0%}", "From Agility and Shadow skills."),
+                ("Loot luck", f"+{st['luck']:.0%}", "More drops and better rarity, from Divinity."),
+                ("Shield", f"{st['shield']}", "Blocks special (purple) damage. Learn Energy Shield."),
+                ("Power", f"{h.power(st)}", "Overall strength; compare with map locations.")]
         for i, (label, val, tip) in enumerate(rows):
-            y = 44 + i * 23
-            ui.text(label, (362, y), size=18)
-            ui.text(val, (618, y), size=18, anchor="topright")
-            if ui.over((358, y - 3, 266, 20)):
+            y = 31 + i * 20
+            ui.text(label, (362, y), size=17)
+            ui.text(val, (618, y), size=17, anchor="topright")
+            if ui.over((358, y - 3, 266, 18)):
                 ui.tip = [tip]
 
     def forge_view(self):
         ui, h = self.ui, self.hero
         ui.s.fill((30, 20, 30))
-        ui.panel((60, 12, 520, 176))
-        ui.text("THE SCRAP FORGE", (320, 30), (255, 200, 110), 26, "center")
-        ui.text("Scrap loot (hover it and press S) to fill the bar.", (320, 50), (190, 175, 195), anchor="center")
-        ui.text("NEXT REWARD", (320, 72), (180, 170, 200), anchor="center")
-        ui.text(h.reward[2], (320, 90), (255, 235, 140), 28, "center")
-        ui.bar((100, 108, 440, 18), h.scrap_bar / h.forge_goal(), (235, 140, 50))
+        for i in range(40):
+            ui.s.set_at(((i * 83) % W, int(200 - (self.t * (14 + i % 13) + i * 31) % 200)), (255, 150, 60))
+        ready = h.forge_ready()
+        ui.panel((60, 6, 520, 188))
+        ui.text("THE SCRAP FORGE", (320, 22), (255, 200, 110), 26, "center")
+        ui.text("Scrap loot (hover it and press S) to fill the bar.", (320, 42), (190, 175, 195), anchor="center")
+        ui.text("REWARD READY!" if ready else "NEXT REWARD", (320, 62), (255, 225, 110) if ready else (180, 170, 200), anchor="center")
+        ui.text(h.reward[2], (320, 80), (255, 235, 140), 27, "center")
+        goal = h.forge_goal()
+        ui.bar((100, 98, 440, 18), h.scrap_bar / goal, (255, 200, 60) if ready else (235, 140, 50))
         for i in range(5):      # embers
-            x = 100 + int((self.t * 40 + i * 97) % max(1, 440 * h.scrap_bar / h.forge_goal() + 1))
-            pygame.draw.rect(ui.s, (255, 230, 140), (x, 112 + (i * 5) % 12, 2, 2))
-        ui.text(f"{h.scrap_bar} / {h.forge_goal()} scrap", (320, 138), anchor="center")
-        ui.text(f"Rewards forged: {h.fills}     Skill points: {h.skill_points}", (320, 158), (160, 200, 240), anchor="center")
-        ui.text("Spend skill points in the Skills tab [K].", (320, 174), (140, 130, 160), 15, "center")
+            x = 100 + int((self.t * 40 + i * 97) % max(1, 440 * min(1, h.scrap_bar / goal) + 1))
+            pygame.draw.rect(ui.s, (255, 230, 140), (x, 102 + (i * 5) % 12, 2, 2))
+        extra = h.scrap_bar - goal
+        ui.text(f"{goal} / {goal} scrap  (+{extra} carries over)" if ready else f"{h.scrap_bar} / {goal} scrap",
+                (320, 129), anchor="center")
+        r = pygame.Rect(240, 142, 160, 28)
+        if ready:
+            g = int(4 + math.sin(self.t * 6) * 3)
+            pygame.draw.rect(ui.s, (255, 215, 90), r.inflate(g * 2, g), 2, border_radius=6)
+        if ui.button(r, "CLAIM REWARD" if ready else "Keep scrapping", ready, size=19):
+            label = h.claim()
+            self.say(f"Claimed: {label}", 2.5)
+            self.save()
+        ui.text(f"Claimed: {h.fills}   Item level {h.forge_level()}   Rarity boost +{h.forge_luck() * 30:.0f}%", (320, 182), (160, 200, 240), anchor="center")
+
+    def settings_view(self):
+        ui = self.ui
+        ui.s.fill((22, 18, 36))
+        ui.panel((130, 8, 380, 184))
+        ui.text("OPTIONS", (320, 26), (255, 220, 120), 26, "center")
+        ui.text("Brightness", (160, 56), size=19)
+        ui.text(f"{round(self.brightness * 100)}%", (480, 56), size=19, anchor="topright")
+        track = pygame.Rect(204, 82, 232, 10)
+        ui.bar(track, (self.brightness - 0.6) / 0.8, (240, 200, 90))
+        knob = track.x + int((self.brightness - 0.6) / 0.8 * track.w)
+        ui.panel((knob - 5, 77, 11, 20), (200, 170, 100))
+        for x, step, sign in ((166, -0.1, "-"), (450, 0.1, "+")):
+            if ui.button((x, 77, 26, 20), sign):
+                self.brightness = round(max(0.6, min(1.4, self.brightness + step)), 2)
+                self.save()
+        if ui.down and ui.over(track.inflate(0, 16)):
+            self.brightness = round(0.6 + max(0, min(1, (ui.mouse[0] - track.x) / track.w)) * 0.8, 2)
+        if ui.button((250, 118, 140, 28), "Save Game"):
+            self.save()
+            self.say(self.save_note, 1.5)
+        ui.text("Your game also saves automatically.", (320, 162), (180, 170, 200), anchor="center")
+        ui.text(self.save_note, (320, 178), (140, 220, 160), anchor="center")
 
     def skill_view(self):
         """Full-height overlay: covers the gear and loot while open."""
         ui, h = self.ui, self.hero
         s = ui.s
         s.fill((20, 15, 34), (0, 20, W, H - 20))
-        for i in range(70):
+        for i in range(80):
             s.set_at(((i * 131) % W, 22 + (i * 71) % 336), (90, 75, 130))
-        ui.text(f"SKILL TREE     Points: {h.skill_points}", (10, 28), (255, 220, 120), 22)
-        ui.text(f"Earn points: first clear of a location, every {SKILL_POINT_EVERY} levels, and the Forge.",
-                (10, 345), (170, 160, 195), 15)
-        for branch, pos in (("Guard", (60, 48)), ("Might", (580, 48)), ("Arcane", (60, 330)), ("Tempo", (580, 330))):
+        ui.text(f"SKILL POINTS: {h.skill_points}", (320, 31), (255, 220, 120), 21, "center")
+        ui.text(f"Tier 3 needs {TIER_GATE[3]} skills from other paths, tier 4 needs {TIER_GATE[4]}.",
+                (320, 350), (180, 170, 205), 15, "center")
+        for branch, pos in (("Guard", (56, 168)), ("Might", (584, 168)), ("Arcane", (70, 52)), ("Tempo", (570, 52)),
+                            ("Divine", (70, 332)), ("Shadow", (570, 332))):
             ui.text(branch.upper(), pos, SKILL_COLORS[branch], 20, "center")
         for key, sk in SKILLS.items():
             for need in sk[5]:
                 lit = need in h.skills and key in h.skills
                 col = SKILL_COLORS[sk[2]] if lit else (150, 135, 175) if need in h.skills else (60, 52, 80)
                 pygame.draw.line(s, col, SKILLS[need][4], sk[4], 3 if lit else 2)
-        for key, (name, short, branch, cost, pos, needs, _, desc) in SKILLS.items():
+        for key, (name, short, branch, tier, pos, needs, _, desc) in SKILLS.items():
             owned, ready = key in h.skills, h.skill_ready(key)
-            afford = ready and h.skill_points >= cost
+            afford = ready and h.skill_points >= tier
             col = SKILL_COLORS[branch]
-            size = 34 if key == "shield" else 30
+            size = 34 if key == "shield" else 31 if tier == 4 else 28
             r = pygame.Rect(0, 0, size, size)
             r.center = pos
             over = ui.over(r)
             if afford:
                 g = int(4 + math.sin(self.t * 5) * 2)
                 pygame.draw.rect(s, col, r.inflate(g * 2, g * 2), 1, border_radius=8)
-            fill = shade(col, -110) if owned else (50, 42, 74) if ready else (28, 24, 40)
+            fill = shade(col, -150) if owned else (50, 42, 74) if ready else (28, 24, 40)
+            if owned:
+                fill = tuple(max(20, c // 2) for c in col)
             ui.panel(r.inflate(2, 2) if over else r, fill, col if owned or ready else (85, 78, 105))
-            ui.text(short, pos, (255, 255, 255) if owned else (225, 215, 240) if ready else (115, 108, 135), 16, "center")
+            ui.text(short, pos, (255, 255, 255) if owned else (225, 215, 240) if ready else (115, 108, 135), 15, "center")
             if not owned:
-                pygame.draw.circle(s, (20, 16, 28), r.bottomright, 7)
-                ui.text(str(cost), r.bottomright, (255, 225, 120) if afford else (140, 130, 150), 15, "center")
+                badge = (r.right + 1, r.bottom + 1)
+                pygame.draw.circle(s, (20, 16, 28), badge, 6)
+                ui.text(str(tier), badge, (255, 225, 120) if afford else (140, 130, 150), 13, "center")
             if over:
-                state = ("Learned" if owned else f"Cost {cost}  -  click to learn" if afford
-                         else f"Cost {cost}  -  need more points" if ready
-                         else "Locked: learn " + " or ".join(SKILLS[n][0] for n in needs))
+                missing = TIER_GATE.get(tier, 0) - h.other_branches(branch)
+                if owned:
+                    state = "Learned"
+                elif afford:
+                    state = f"Cost {tier}  -  click to learn"
+                elif ready:
+                    state = f"Cost {tier}  -  need more points"
+                elif not any(n in h.skills for n in needs):
+                    state = "Locked: learn " + " or ".join(SKILLS[n][0] for n in needs)
+                else:
+                    state = f"Locked: learn {missing} more skill(s) on other paths"
                 ui.tip = [name, desc, state]
                 if ui.click and h.learn(key):
                     ui.click = False
@@ -1393,101 +2293,138 @@ class Game:
     # ---------- always-visible bottom half ----------
     def item_rects(self):
         h = self.hero
-        out = [(pygame.Rect(150 + (i % 2) * 36, 244 + (i // 2) * 36, 30, 30), h.gear[s], s) for i, s in enumerate(SLOTS)]
+        out = [(pygame.Rect(90 + (i % 4) * 32, 242 + (i // 4) * 32, 28, 28), h.gear[s], s) for i, s in enumerate(SLOTS)]
         out += [(pygame.Rect(329 + (i % 10) * 31, 239 + (i // 10) * 29, 26, 26),
                  h.bag[i] if i < len(h.bag) else None, None) for i in range(BAG_SIZE)]
         return out
 
     def bottom(self):
         ui, h = self.ui, self.hero
+        ui.s.fill((14, 10, 24), (0, VIEW.bottom, W, H - VIEW.bottom))   # wipe last frame's popups
         ui.panel((2, 222, 314, 134))
         ui.panel((321, 222, 317, 134))
         ui.text("GEAR", (10, 228), (255, 220, 120))
         label = f"LOOT {len(h.bag)}/{BAG_SIZE}" + (f"  (+{len(h.waiting)} waiting)" if h.waiting else "")
         ui.text(label, (330, 227), (255, 220, 120), 15)
-        ui.text("[E] equip  [S] scrap", (630, 227), (170, 160, 190), 15, "topright")
-        img = hero_sprite(h.look, h.gear, 4)
-        ui.s.blit(img, (22, 238))
+        ui.text("[E] equip  [S] scrap (hold)", (630, 227), (170, 160, 190), 15, "topright")
+        img = hero_sprite(h.look, h.gear, 3)
+        ui.s.blit(img, (6, 244))
         st = h.stats()
-        for i, (txt, tip) in enumerate((
-                (f"Life {st['life']}", "Max Life"), (f"Damage {st['dmg']}", "Damage per hit"),
-                (f"Armor {st['armor']}", f"Reduces damage taken by {st['reduce']:.0%}"),
-                (f"Speed {st['aspd']:.2f}/s", "Attacks per second"), (f"Crit {st['crit']}%", f"Crits deal x{st['critx']}"),
-                (f"Power {self.power()}", "Compare with map locations"))):
-            ui.text(txt, (232, 242 + i * 17))
-            if ui.over((230, 240 + i * 17, 82, 15)):
-                ui.tip = [tip]
+        ui.text(f"Power {h.power(st)}", (46, 342), (255, 220, 120), 15, "center")
+        for i, (key, info) in enumerate(ATTRS.items()):
+            y = 233 + i * 17
+            val = f"{st[key]:.2f}" if key == "aspd" else f"{st[key]}"
+            ui.text(info[1], (226, y), (200, 190, 215), 15)
+            ui.text(val, (308, y), size=15, anchor="topright")
+            if ui.over((224, y - 2, 88, 15)):
+                ui.tip = [f"{info[0]} {val}", info[3]]
+        ui.text("CROWN SHARDS", (152, 312), (200, 180, 220), 14, "center")
+        for i in range(3):
+            r = pygame.Rect(106 + i * 34, 321, 28, 31)
+            owned = i in h.shards
+            pygame.draw.rect(ui.s, (24, 20, 38), r)
+            pygame.draw.rect(ui.s, SHARD_COLORS[i] if owned else (80, 72, 100), r, 1)
+            draw_shard(ui.s, r.centerx, r.y + 12, i, owned, 9)
+            ui.text(str(i + 1), (r.centerx, r.bottom - 5), (255, 255, 255) if owned else (120, 110, 140), 13, "center")
+            if ui.over(r):
+                ui.tip = ([ABILITIES[i][0], ABILITIES[i][2], f"Press {i + 1} in battle, once per battle."] if owned
+                          else ["Empty shard slot", "Claim a crown shard to fill it."])
         for rect, item, slot in self.item_rects():
+            locked = slot and not item and not h.slot_open(slot)
             if ui.slot(rect, item, h.fav, self.t, item is not None and item is self.sel,
-                       slot[:3].title() if slot else ""):
+                       SLOT_NAMES[slot][1] if slot and not locked else ""):
                 if item:
                     self.hovered = item
                     if ui.click:
                         self.sel, ui.click = item, False
                 elif slot:
-                    ui.tip = [f"Empty {slot} slot"]
+                    ui.tip = (["Locked"] if locked
+                              else [f"Empty {SLOT_NAMES[slot][0].lower()} slot"])
+            if locked:
+                cx, cy = rect.center
+                pygame.draw.arc(ui.s, (110, 100, 130), (cx - 4, cy - 8, 9, 12), 0, math.pi, 2)
+                pygame.draw.rect(ui.s, (110, 100, 130), (cx - 6, cy - 3, 13, 10), border_radius=2)
 
-    def item_card(self, item, rect, pinned):
+    def card_lines(self, item):
+        worn = self.hero.gear[item["slot"]]
+        return set(item["stats"]) | set(worn["stats"] if worn else {})
+
+    def item_card(self, item, r, pinned):
         ui, h = self.ui, self.hero
         worn = h.gear[item["slot"]] is item
         old = None if worn else h.gear[item["slot"]]
-        r, mx = rect, rect.x + 10
+        mx = r.x + 10
         ui.panel(r, (22, 18, 34), RARITIES[item["rarity"]][1])
-        ui.text(item["name"], (mx, r.y + 8), RARITIES[item["rarity"]][1], 18)
-        sub = "Equipped" if worn else f"vs {old['name']}" if old else f"vs empty {item['slot']} slot"
-        ui.text(sub, (mx, r.y + 22), (160, 150, 180), 15)
-        y = r.y + 37
-        keys = [k for k in STAT_NAMES if k in item["stats"] or (old and k in old["stats"])]
+        ui.text(item["name"], (mx, r.y + 7), RARITIES[item["rarity"]][1], 18, fit=r.w - 20)
+        sub = "Equipped" if worn else f"vs {old['name']}" if old else f"vs empty {SLOT_NAMES[item['slot']][0].lower()} slot"
+        ui.text(sub, (mx, r.y + 21), (160, 150, 180), 15, fit=r.w - 20)
+        y = r.y + 34
+        order = [k for stat in ATTRS for k in (stat, stat + "_pct")]
 
-        def delta(d, yy, fmt="{:+d}"):
-            col = (110, 230, 110) if d > 0.01 else (240, 100, 100) if d < -0.01 else (160, 160, 160)
-            ui.text(fmt.format(d), (r.right - 10, yy), col, anchor="topright")
-        for k in keys:
-            new = item["stats"].get(k, 0)
-            ui.text(f"{STAT_NAMES[k]}: {new}", (mx, y))
+        def delta(d, yy, fmt="{:+.0f}"):
+            col = (110, 230, 110) if d > 0.05 else (240, 100, 100) if d < -0.05 else (150, 150, 160)
+            ui.text(fmt.format(d), (r.right - 10, yy), col, 15, "topright")
+        for k in sorted(self.card_lines(item) if not worn else item["stats"], key=order.index):
+            new, prev = item["stats"].get(k, 0), old["stats"].get(k, 0) if old else 0
+            line = (stat_text(k, new) if k in item["stats"] else
+                    f"{ATTRS[k.replace('_pct', '')][0]}{' %' if k.endswith('_pct') else ''}: none")
+            ui.text(line, (mx, y), (255, 215, 130) if k.endswith("_pct") else (235, 232, 220), 15)
             if not worn:
-                delta(new - (old["stats"].get(k, 0) if old else 0), y)
+                if k == "aspd":
+                    delta((new - prev) / 100, y, "{:+.2f}")
+                else:
+                    delta(new - prev, y, "{:+.0f}%" if k.endswith("_pct") else "{:+.0f}")
             y += 11
         if not worn:
-            dd, de, verdict, col = h.compare(item)
-            y += 4
-            for label, d in (("Eff. DPS", dd), ("Eff. Health", de)):
-                ui.text(label, (mx, y))
-                delta(d, y, "{:+.1f}")
+            d, verdict, col = h.compare(item)
+            y += 3
+            for label, value, fmt in zip(("Eff. DPS", "Eff. Health", "Loot luck"), d, ("{:+.1f}", "{:+.0f}", "{:+.1f}%")):
+                pygame.draw.line(ui.s, (70, 60, 95), (mx, y - 2), (r.right - 10, y - 2)) if label == "Eff. DPS" else None
+                ui.text(label, (mx, y), (180, 200, 240), 15)
+                delta(value, y, fmt)
                 y += 11
-            ui.text(verdict, (r.centerx, y + 10), col, 24, "center")
-        ui.text(f"Scrap value: {scrap_value(item)}", (r.centerx, r.bottom - 34 if pinned else r.bottom - 12), (200, 175, 130), 15, "center")
+            ui.text(verdict, (r.centerx, y + 8), col, 22, "center")
+        ui.text(f"Scrap value: {scrap_value(item)}", (r.centerx, r.bottom - 34 if pinned else r.bottom - 10), (200, 175, 130), 15, "center")
         if pinned:
-            by = r.bottom - 26
+            by = r.bottom - 25
             if worn:
-                if ui.button((mx, by, 105, 20), "Unequip [U]"):
+                if ui.button((mx, by, 110, 19), "Unequip [U]"):
                     self.do_unequip(item)
-            elif ui.button((mx, by, 70, 20), "Equip [E]"):
+            elif ui.button((mx, by, 78, 19), "Equip [E]"):
                 self.do_equip(item)
-            elif ui.button((mx + 76, by, 70, 20), "Scrap [S]"):
+            elif ui.button((mx + 85, by, 78, 19), "Scrap [S]"):
                 self.do_scrap(item)
-            if ui.button((r.right - 30, by, 20, 20), "x"):
+            if ui.button((r.right - 30, by, 20, 19), "x"):
                 self.sel = None
 
     def card_rect(self, item, pinned):
-        """Floats over the top view, next to the item's slot and never covering it."""
+        """Floats next to the item's slot and never covers it."""
         slot = next((r for r, i, _ in self.item_rects() if i is item), None)
         if slot is None:
             return None
-        n = len(set(item["stats"]) | set((self.hero.gear[item["slot"]] or {"stats": {}})["stats"]))
-        h = 108 + n * 11 + (22 if pinned else 0)
-        return pygame.Rect(max(4, min(W - 204, slot.centerx - 100)), 216 - h, 200, h)
+        worn = self.hero.gear[item["slot"]] is item
+        n = len(item["stats"]) if worn else len(self.card_lines(item))
+        h = 34 + n * 11 + (0 if worn else 54) + (46 if pinned else 22)
+        if slot.top - h - 4 >= 0:
+            return pygame.Rect(max(4, min(W - 224, slot.centerx - 110)), slot.top - h - 4, 220, h)
+        x = slot.right + 8 if slot.right + 232 < W else slot.left - 228     # too tall: sit beside the slot
+        return pygame.Rect(x, max(2, min(H - h - 4, slot.centery - h // 2)), 220, h)
 
     def play(self, keys):
         ui, h = self.ui, self.hero
         full = ui.s
+        self.save_t += self.dt
+        if self.save_t >= AUTOSAVE_SECONDS:
+            self.save()
         if self.sel and self.card_rect(self.sel, True) is None:
             self.sel = None
         if self.battle:
             before = self.battle.over
             self.battle.update(self.dt)
-            if not before and self.battle.over and self.battle.new_shard is not None:
-                self.celebrate, self.celebrate_t = self.battle.new_shard, 4.0
+            if not before and self.battle.over:
+                if self.battle.new_shard is not None:
+                    self.celebrate, self.celebrate_t = self.battle.new_shard, 4.5
+                self.save()
         if pygame.K_ESCAPE in keys and self.sel:     # Esc closes the item card first
             self.sel = None
             keys = keys - {pygame.K_ESCAPE}
@@ -1517,6 +2454,8 @@ class Game:
             self.attr_view(keys)
         elif self.tab == "forge":
             self.forge_view()
+        elif self.tab == "settings":
+            self.settings_view()
         elif self.battle:
             self.battle_view(keys, mouse)
         else:
@@ -1525,6 +2464,10 @@ class Game:
         self.bottom()
         # keybinds act on the hovered item, else the pinned one
         item = self.hovered or self.sel
+        self.hold = self.hold + self.dt if pygame.key.get_pressed()[pygame.K_s] else 0.0
+        if self.hold > 0.35 and self.hovered and self.hovered["rarity"] < 3:     # hold S to keep scrapping
+            self.hold -= 0.1
+            self.do_scrap(self.hovered)
         if item:
             if pygame.K_e in keys:
                 self.do_equip(item)
@@ -1533,48 +2476,56 @@ class Game:
             elif pygame.K_u in keys:
                 self.do_unequip(item)
         ui.block = None
-        if self.sel and self.card_rect(self.sel, True):
-            self.item_card(self.sel, self.card_rect(self.sel, True), True)
         hov = self.hovered
-        if hov and hov is not self.sel and self.card_rect(hov, False):
+        show_hover = hov and hov is not self.sel and self.card_rect(hov, False)
+        if self.sel and self.card_rect(self.sel, True) and not show_hover:     # one card at a time
+            self.item_card(self.sel, self.card_rect(self.sel, True), True)
+        if show_hover:
             self.item_card(hov, self.card_rect(hov, False), False)
+        if show_hover or self.sel:
+            ui.tip = None
         if self.celebrate is not None:
             self.celebration()
 
     def celebration(self):
         ui, i = self.ui, self.celebrate
         self.celebrate_t -= self.dt
-        age = 4.0 - self.celebrate_t
-        ui.panel((120, 40, 400, 165), (28, 18, 48))
-        k = max(0, min(1, (age - 2.4) / 1.0))     # the shard flies to the tracker
-        x, y = 320 + (586 + i * 18 - 320) * k, 105 + (10 - 105) * k
+        age = 4.5 - self.celebrate_t
+        veil = _cache.get("veil2") or _cache.setdefault("veil2", pygame.Surface((W, H)))
+        veil.set_alpha(150)
+        ui.s.blit(veil, (0, 0))
+        ui.panel((110, 40, 420, 184), (28, 18, 48))
+        k = max(0, min(1, (age - 3.0) / 1.0))     # the shard flies to the tracker
+        x, y = 320 + (586 + i * 18 - 320) * k, 100 + (10 - 100) * k
         for j in range(12):
             a = self.t * 1.5 + j * math.pi / 6
             pygame.draw.line(ui.s, SHARD_COLORS[i], (x + math.cos(a) * 24, y + math.sin(a) * 24),
                              (x + math.cos(a) * (36 + j % 3 * 8), y + math.sin(a) * (36 + j % 3 * 8)))
         draw_shard(ui.s, x, y, i, True, 30 - 22 * k)
-        ui.text(f"CROWN SHARD CLAIMED  {len(self.hero.shards)}/3", (320, 160), (255, 225, 120), 28, "center")
-        nxt = min(3, i + 1)
-        ui.text(REGIONS[nxt if len(self.hero.shards) < 3 else 3][5], (320, 184), anchor="center")
+        ui.text(f"CROWN SHARD CLAIMED  {len(self.hero.shards)}/3", (320, 158), (255, 225, 120), 28, "center")
+        ui.text(f"New attack: press {i + 1} for {ABILITIES[i][0]}", (320, 182), SHARD_COLORS[i], 18, "center")
+        nxt = i + 1 if len(self.hero.shards) < 3 else 3
+        ui.text(REGIONS[nxt][5], (320, 205), anchor="center", fit=400)
         if self.celebrate_t <= 0:
             self.celebrate = None
             self.reveal, self.reveal_t = i + 1, 0.0
             self.open_tab("map")
 
-    def ending(self):
+    def ending(self, keys):
         ui = self.ui
         ui.s.fill((18, 8, 38))
         for i in range(120):
             ui.s.set_at(((i * 97) % W, int(i * 53 - self.t * (10 + i % 30)) % H), (220, 200, 255))
         for i in range(3):
-            draw_shard(ui.s, 296 + i * 24, 60 + math.sin(self.t * 2 + i) * 4, i, True, 18)
+            draw_shard(ui.s, 296 + i * 24, 54 + math.sin(self.t * 2 + i) * 4, i, True, 18)
         for i, line in enumerate(ENDING):
-            ui.text(line, (320, 110 + i * 22), (255, 235, 180), 24, "center")
+            ui.text(line, (320, 98 + i * 22), (255, 235, 180), 24, "center")
         img = hero_sprite(self.hero.look, self.hero.gear, 3)
-        ui.s.blit(img, img.get_rect(center=(320, 270)))
-        if ui.button((250, 320, 140, 24), "Keep playing"):
+        ui.s.blit(img, img.get_rect(center=(320, 272)))
+        if ui.button((250, 322, 140, 24), "Keep playing"):
             self.battle = None
             self.go("play")
+            self.save()
 
     def frame(self, dt, keys):
         ui = self.ui
@@ -1586,22 +2537,31 @@ class Game:
             b = self.battle
             if b and b.node == FINAL_NODE and b.over == "VICTORY":
                 self.battle = None
+                self.celebrate = None
                 self.go("ending")
-        elif self.state == "create":
-            self.create(keys)
         else:
-            getattr(self, self.state)()
+            getattr(self, self.state)(keys)
         if self.popup_t > 0:
             self.popup_t -= dt
-            w = ui.font(18).size(self.popup)[0] + 30
-            ui.panel((320 - w // 2, 22, w, 22), (70, 48, 30))
-            ui.text(self.popup, (320, 33), (255, 230, 140), 18, "center")
+            w = ui.font(17).size(self.popup)[0] + 30
+            if self.state == "play":     # covers the level/crown strip, never other content
+                r = pygame.Rect(334, 0, 305, 20)
+            else:
+                r = pygame.Rect(320 - min(w, 600) // 2, 334 if self.state == "title" else 0, min(w, 600), 20)
+            ui.panel(r, (70, 48, 30))
+            ui.text(self.popup, r.center, (255, 230, 140), 17, "center", r.w - 12)
         ui.draw_tip()
         if self.fade > 0:
             veil = _cache.get("veil") or _cache.setdefault("veil", pygame.Surface((W, H)))
             veil.set_alpha(int(255 * self.fade))
             ui.s.blit(veil, (0, 0))
             self.fade -= dt * 4
+        if self.brightness < 1:
+            v = int(255 * self.brightness)
+            ui.s.fill((v, v, v), special_flags=pygame.BLEND_RGB_MULT)
+        elif self.brightness > 1:
+            v = int((self.brightness - 1) * 130)
+            ui.s.fill((v, v, v), special_flags=pygame.BLEND_RGB_ADD)
 
 
 async def main():
@@ -1611,36 +2571,41 @@ async def main():
     screen = pygame.Surface((W, H))
     game = Game(screen)
     clock = pygame.time.Clock()
+    leaving = [getattr(pygame, n) for n in ("WINDOWFOCUSLOST", "WINDOWMINIMIZED", "WINDOWCLOSE") if hasattr(pygame, n)]
     running = True
-    while running:
-        dt = min(clock.tick(60) / 1000, 0.05)
-        window = pygame.display.get_surface()
-        ww, wh = window.get_size()
-        scale = min(ww / W, wh / H)
-        size = (max(1, int(W * scale)), max(1, int(H * scale)))
-        off = ((ww - size[0]) // 2, (wh - size[1]) // 2)
+    try:
+        while running:
+            dt = min(clock.tick(60) / 1000, 0.05)
+            window = pygame.display.get_surface()
+            ww, wh = window.get_size()
+            scale = min(ww / W, wh / H)
+            size = (max(1, int(W * scale)), max(1, int(H * scale)))
+            off = ((ww - size[0]) // 2, (wh - size[1]) // 2)
 
-        def to_game(p):
-            return ((p[0] - off[0]) * W // size[0], (p[1] - off[1]) * H // size[1])
-        ui, keys = game.ui, set()
-        ui.click = False
-        clicked = None
-        for ev in pygame.event.get():
-            if ev.type == pygame.QUIT:
-                running = False
-            elif ev.type == pygame.KEYDOWN:
-                keys.add(ev.key)
-            elif ev.type == pygame.MOUSEBUTTONDOWN and ev.button == 1:
-                clicked = to_game(ev.pos)
-        ui.mouse = clicked or to_game(pygame.mouse.get_pos())
-        ui.click = clicked is not None
-        ui.down = pygame.mouse.get_pressed()[0]
-        game.frame(dt, keys)
-        window.fill((0, 0, 0))
-        window.blit(pygame.transform.scale(screen, size), off)
-        pygame.display.flip()
-        await asyncio.sleep(0)
-    pygame.quit()
+            def to_game(p):
+                return ((p[0] - off[0]) * W // size[0], (p[1] - off[1]) * H // size[1])
+            ui, keys = game.ui, set()
+            clicked = None
+            for ev in pygame.event.get():
+                if ev.type == pygame.QUIT:
+                    running = False
+                elif ev.type in leaving:
+                    game.save()
+                elif ev.type == pygame.KEYDOWN:
+                    keys.add(ev.key)
+                elif ev.type == pygame.MOUSEBUTTONDOWN and ev.button == 1:
+                    clicked = to_game(ev.pos)
+            ui.mouse = clicked or to_game(pygame.mouse.get_pos())
+            ui.click = clicked is not None
+            ui.down = pygame.mouse.get_pressed()[0]
+            game.frame(dt, keys)
+            window.fill((0, 0, 0))
+            window.blit(pygame.transform.scale(screen, size), off)
+            pygame.display.flip()
+            await asyncio.sleep(0)
+    finally:
+        game.save()       # closing the window (or a crash) never loses progress
+        pygame.quit()
 
 
 if __name__ == "__main__":
