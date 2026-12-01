@@ -18,7 +18,6 @@ CRIT_MULT = 1.75
 POINTS_PER_LEVEL = 3
 WAVE_HEAL = 0.3               # fraction of Max Life restored between waves
 THRONE_HEAL = 0.6             # the same, between the long rounds of the final battle
-THRONE_HEAL = 0.6             # the same, between the long rounds of the final battle
 BAG_SIZE = 40
 SAVE_FILE = "triune_save.json"
 AUTOSAVE_SECONDS = 3
@@ -115,13 +114,6 @@ ENEMIES = {  # hp, dmg, seconds per attack, xp, art model, behaviour
     "squire_thorn": _foe("Thorn Squire", "squire_thorn", hp=34, dmg=5, delay=2.4, xp=8),
     "squire_ember": _foe("Ember Squire", "squire_ember", hp=32, dmg=5, delay=2.2, xp=8),
     "squire_frost": _foe("Frost Squire", "squire_frost", hp=34, dmg=5, delay=2.4, xp=8),
-    # the three guards at full strength, each fought alone with two squires
-    "warden_thorn": _boss("Thorn Warden", "guard_thorn", 250, 15, 2.8, 70, ("squire_thorn", "squire_thorn")),
-    "warden_ember": _boss("Ember Warden", "guard_ember", 235, 15, 2.6, 70, ("squire_ember", "squire_ember")),
-    "warden_frost": _boss("Frost Warden", "guard_frost", 245, 14, 2.8, 70, ("squire_frost", "squire_frost")),
-    "squire_thorn": _foe("Thorn Squire", "squire_thorn", hp=34, dmg=5, delay=2.4, xp=8),
-    "squire_ember": _foe("Ember Squire", "squire_ember", hp=32, dmg=5, delay=2.2, xp=8),
-    "squire_frost": _foe("Frost Squire", "squire_frost", hp=34, dmg=5, delay=2.4, xp=8),
 }
 BOSSES = {  # crown bosses with their own layered model and special attack (times in seconds)
     "thornlord": dict(jewel=0, special="VINE SMASH", every=7.0, charge=2.4, slam=0.45, mult=2.4, delay=2.8,
@@ -175,20 +167,6 @@ _WARDENS = {  # theme: (changes from the guard's pattern, intro, summon line, en
 for _theme, (_change, *_lines) in _WARDENS.items():
     BOSSES["warden_" + _theme] = {**BOSSES["guard_" + _theme], "minor": False, **_change,
                                   **dict(zip(("intro", "phase2", "phase3", "death"), _lines))}
-_WARDENS = {  # theme: (changes from the guard's pattern, intro, summon line, enraged line, last words)
-    "thorn": (dict(every=7.0, mult=2.1, banner=(26, 46, 30), note="Poisons. SMASH ignores armor. Calls two squires."),
-              "None pass the green gate.", "Squires! Bring your thorns!", "I will bury you in brambles!",
-              "The garden... falls quiet..."),
-    "ember": (dict(every=7.5, hits=(4, 5), banner=(60, 28, 24), note="Burns. BREATH hits several times. Calls two squires."),
-              "Step up. The forge is hot.", "Squires! Stoke the fire!", "Burn brighter than me, if you can!",
-              "My flame... gutters..."),
-    "frost": (dict(ward=2.5, wait=7.0, banner=(28, 44, 82), note="Rimed. Raises an ICE SHIELD. Calls two squires."),
-              "Hold still. This will be cold.", "Squires! Close ranks!", "Winter does not yield!",
-              "At last... a thaw..."),
-}
-for _theme, (_change, *_lines) in _WARDENS.items():
-    BOSSES["warden_" + _theme] = {**BOSSES["guard_" + _theme], "minor": False, **_change,
-                                  **dict(zip(("intro", "phase2", "phase3", "death"), _lines))}
 MODS = {  # name: (label, colour, description)
     "poison": ("Poison", (120, 230, 80), "Its hits cut your damage by 25% for 4s."),
     "burn": ("Burn", (255, 140, 45), "Its hits set you on fire for 4s."),
@@ -199,21 +177,14 @@ CARRIERS = {  # ability: {creature that can have it: why}. Waves pick randomly a
     "poison": {"shroom": "Toxic spores", "spider": "Venomous fangs", "scorpion": "Venom-tipped tail",
                "witch": "Bubbling hex brew", "guard_thorn": "Barbed vines", "warden_thorn": "Barbed vines",
                "squire_thorn": "Barbed vines"},
-               "witch": "Bubbling hex brew", "guard_thorn": "Barbed vines", "warden_thorn": "Barbed vines",
-               "squire_thorn": "Barbed vines"},
     "burn": {"magma": "Molten body", "imp": "Playing with fire", "hound": "Smouldering bite",
-             "wisp": "Cold fire still scalds", "seraph": "Blazing halo", "guard_ember": "Furnace heart",
-             "warden_ember": "Furnace heart", "squire_ember": "Furnace heart"},
              "wisp": "Cold fire still scalds", "seraph": "Blazing halo", "guard_ember": "Furnace heart",
              "warden_ember": "Furnace heart", "squire_ember": "Furnace heart"},
     "rimed": {"crystal": "Frozen facets", "beetle": "Iced-over shell", "yeti": "Frost-matted fur",
               "guard_frost": "Glacier plate", "warden_frost": "Glacier plate", "squire_frost": "Glacier plate"},
-              "guard_frost": "Glacier plate", "warden_frost": "Glacier plate", "squire_frost": "Glacier plate"},
     "armored": {"golem": "Solid basalt hide", "knight": "Starforged plate"},
 }
 INNATE = {"golem": "armored", "knight": "armored",          # these always have theirs
-          **{f"{rank}_{theme}": mod for rank in ("guard", "warden", "squire")
-             for theme, mod in (("thorn", "poison"), ("ember", "burn"), ("frost", "rimed"))}}
           **{f"{rank}_{theme}": mod for rank in ("guard", "warden", "squire")
              for theme, mod in (("thorn", "poison"), ("ember", "burn"), ("frost", "rimed"))}}
 AILMENTS = {"poison": "Your damage is 25% lower.", "burn": "Losing health over time."}
@@ -223,21 +194,6 @@ DROP_TABLE = [  # from item level: weights for Normal, Uncommon, Rare, Epic, Roy
     (9, (44, 35, 18, 3)), (12, (32, 34, 25, 9)), (14, (25, 32, 28, 12, 3)), (19, (10, 22, 33, 25, 10)),
 ]
 REGION_X = [0, 495, 930, 1380, 1600]      # map borders between regions
-ROADS = {  # node: points its road bends through on the way from the node before it
-    1: [(66, 122)], 2: [(152, 126)], 3: [(222, 138)], 4: [(288, 118), (308, 142)], 5: [(386, 138), (406, 112)],
-    6: [(472, 122), (496, 124), (520, 138)], 7: [(580, 130), (598, 104)], 8: [(660, 103), (668, 142)],
-    9: [(734, 146), (752, 120)], 10: [(826, 128)], 11: [(900, 114), (931, 118), (956, 106)], 12: [(1012, 138)],
-    13: [(1095, 140), (1114, 118)], 14: [(1166, 108), (1190, 130)], 15: [(1262, 134)],
-    16: [(1345, 118), (1381, 112), (1418, 130), (1452, 104)],
-}
-RIVERS = [  # region, flow from top to bottom
-    (0, [(318, -10), (338, 38), (328, 84), (350, 140), (336, 176), (348, 210)]),
-    (0, [(214, -10), (236, 36), (230, 62), (262, 84), (300, 74), (329, 80)]),     # the stream feeding the bog
-    (1, [(752, -10), (728, 44), (738, 90), (700, 150), (712, 210)]),
-    (2, [(1188, -10), (1204, 46), (1170, 88), (1180, 130), (1166, 172), (1180, 210)]),
-]
-BORDERS = [(495, 124), (931, 118), (1381, 112)]     # x of each region border and the y of its gate
-SMOKE = [(612, 54), (894, 88), (840, 96), (1204, 94), (60, 66)]     # chimneys that puff on the map
 ROADS = {  # node: points its road bends through on the way from the node before it
     1: [(66, 122)], 2: [(152, 126)], 3: [(222, 138)], 4: [(288, 118), (308, 142)], 5: [(386, 138), (406, 112)],
     6: [(472, 122), (496, 124), (520, 138)], 7: [(580, 130), (598, 104)], 8: [(660, 103), (668, 142)],
@@ -692,27 +648,6 @@ def draw_model(art):
         else:
             for x in (9, 12, 15):
                 P(glow, (x - 1, 3), (x, 0), (x + 1, 3))
-    elif art.startswith("squire_"):      # a pocket-sized guard: plain helm, one trim colour
-        theme = art[7:]
-        dark, light, glow = GUARD_COLORS[theme]
-        for x in (8, 13):
-            R(dark, x, 15, 3, 4)
-        P(dark, (7, 10), (17, 10), (16, 16), (8, 16))
-        R(glow, 11, 12, 2, 2)
-        pygame.draw.rect(s, light, (7, 3, 10, 8), border_radius=2)
-        R(black, 8, 6, 8, 2)
-        for x in (9, 13):
-            R(glow, x, 6)
-        L(dark, (6, 12), (3, 14), 2)
-        L(light, (3, 17), (3, 8))
-        if theme == "thorn":
-            P(light, (7, 4), (3, 1), (9, 3))
-            P(light, (17, 4), (21, 1), (15, 3))
-        elif theme == "ember":
-            P((255, 140, 40), (9, 3), (12, 0), (15, 3))
-        else:
-            for x in (9, 12, 15):
-                P(glow, (x - 1, 3), (x, 0), (x + 1, 3))
     elif art == "knight":
         a, b = (120, 110, 150), (75, 65, 105)
         R(a, 7, 7, 10, 9); R(b, 13, 7, 4, 9); R(a, 8, 1, 8, 7); R(black, 8, 4, 7, 2); eyes((200, 120, 255), 9, 4, 3, 1)
@@ -1059,15 +994,6 @@ def backdrop(region):
             platform(s, 132, 184, 92)
             _cache[key] = s
             return s
-        if region == 3:                           # Ascension: open galaxy and floating rock
-            galaxy(s, s.get_rect(), 5, [(96, 62, 24, (150, 110, 200), True), (600, 40, 12, (210, 130, 110), False),
-                                        (300, 22, 5, (120, 180, 210), False)])
-            for x, y, w in ((232, 120, 22), (40, 132, 15), (610, 130, 18), (330, 168, 12), (180, 74, 9)):
-                platform(s, x, y, w)
-            platform(s, 484, 130, 150)
-            platform(s, 132, 184, 92)
-            _cache[key] = s
-            return s
         for y in range(84):                       # banded sky
             t = (y // 6) * 6 / 84
             pygame.draw.line(s, [int(top[i] + (low[i] - top[i]) * t) for i in range(3)], (0, y), (W, y))
@@ -1120,16 +1046,6 @@ def backdrop(region):
 
 
 def ambient(s, region, t):
-    """Drifting leaves / embers / snow / stars."""
-    if region == 3:
-        for i in range(30):
-            x, y = (i * 89 + t * (4 + i % 9)) % W, (i * 53 + t * (i % 3)) % 150
-            k = math.sin(t * (2 + i % 4) + i)
-            if k > .7:
-                draw_twinkle(s, int(x), int(y), 3 if k > .92 else 2, (220, 200, 255))
-            else:
-                s.fill((225, 215, 255), (int(x), int(y), 1 + i % 2, 1 + i % 2))
-        return
     """Drifting leaves / embers / snow / stars."""
     if region == 3:
         for i in range(30):
@@ -1579,26 +1495,7 @@ def paint_map():
             c = tones[reg]
             c = (shade(c, -15), shade(c, -45), c, glows[reg])[part]
             thin = 5 if k == 1 else 0
-    rivers = river_points()
-    tones = {0: (70, 140, 200), 1: (225, 90, 30), 2: (130, 185, 225)}
-    glows = {0: (140, 200, 235), 1: (255, 190, 70), 2: (215, 240, 255)}
-    for width, part in ((19, 0), (15, 1), (11, 2), (3, 3)):       # all banks first, so joins stay clean
-        for k, (reg, pts) in enumerate(rivers):
-            c = tones[reg]
-            c = (shade(c, -15), shade(c, -45), c, glows[reg])[part]
-            thin = 5 if k == 1 else 0
             for q in pts:
-                if width - thin > 0:
-                    pygame.draw.circle(s, c, q, max(1, (width - thin) // 2))
-    for reg, pts in rivers:
-        for q in pts[::6]:
-            s.fill((255, 255, 255), (int(q.x) + rng.randrange(-4, 3), int(q.y), 3, 1))
-    sky = pygame.Rect(REGION_X[3], 0, MAP_W - REGION_X[3], VIEW.h)
-    galaxy(s, sky, 77, [(1560, 160, 19, (150, 110, 200), True), (1420, 42, 8, (210, 130, 110), False),
-                        (1583, 30, 5, (120, 180, 210), False)])
-    roads = [q for n in range(1, len(NODES)) for q in road_points(n)]
-    water = [q for _, pts in rivers for q in pts]
-    keep = [pygame.Rect(n[2][0] - 50, n[2][1] - 52, 100, 80) for n in NODES]     # clearings around every location
                 if width - thin > 0:
                     pygame.draw.circle(s, c, q, max(1, (width - thin) // 2))
     for reg, pts in rivers:
@@ -1612,10 +1509,7 @@ def paint_map():
     keep = [pygame.Rect(n[2][0] - 50, n[2][1] - 52, 100, 80) for n in NODES]     # clearings around every location
     def clear(x, y, pad):
         return (not any(r.inflate(pad * 2, pad * 2).collidepoint(x, y) for r in keep)
-        return (not any(r.inflate(pad * 2, pad * 2).collidepoint(x, y) for r in keep)
                 and not any(abs(x - q.x) < 10 + pad and abs(y - 5 - q.y) < 10 + pad for q in roads)
-                and not any(abs(x - q.x) < 11 + pad and abs(y - 7 - q.y) < 11 + pad for q in water)
-                and not any(abs(x - b[0]) < 17 for b in BORDERS))
                 and not any(abs(x - q.x) < 11 + pad and abs(y - 7 - q.y) < 11 + pad for q in water)
                 and not any(abs(x - b[0]) < 17 for b in BORDERS))
     for x, y in [(rng.randrange(MAP_W), rng.randrange(8, 196)) for _ in range(1300)]:     # ground detail
@@ -1642,7 +1536,6 @@ def paint_map():
                 pygame.draw.ellipse(s, (245, 125, 40), (x - r // 2, y - 1, r, r // 3))
     for x, y in sorted(((rng.randrange(MAP_W), rng.randrange(22, 190)) for _ in range(2100)), key=lambda q: q[1]):
         reg = sum(x >= b for b in bounds[1:4])
-        if reg == 3 or not clear(x, y, 4) or any(math.hypot(x - a, y - b) < c + 9 for a, b, c in craters):
         if reg == 3 or not clear(x, y, 4) or any(math.hypot(x - a, y - b) < c + 9 for a, b, c in craters):
             continue
         if math.sin(x / 31) + math.sin(y / 19 + x / 57) < 0.25:   # leave clearings between clusters
@@ -3302,7 +3195,6 @@ class Battle:
         self.shield = getattr(self, "shield", 0)
         if self.wave:
             self.heal(THRONE_HEAL if self.node == FINAL_NODE else WAVE_HEAL)
-            self.heal(THRONE_HEAL if self.node == FINAL_NODE else WAVE_HEAL)
         self.t, self.target = 0.0, None
         self.shield = self.st["shield"]
         self.steps = self.hero.bonus("step")
@@ -3974,8 +3866,6 @@ class Battle:
                 draw_flame(s, hx, self.HERO[1], e.x, e.y, k, hit, after,
                            (e.x - 6, e.y - 50) if b.get("minor") else
                            (e.x - 10, e.y - 74) if e.kind.startswith("warden") else None)
-                           (e.x - 6, e.y - 50) if b.get("minor") else
-                           (e.x - 10, e.y - 74) if e.kind.startswith("warden") else None)
             else:
                 {"roots": draw_root_attack, "beam": draw_beam}[fx](s, hx, self.HERO[1], e.x, e.y, k, hit, after)
         busy = [(f[0], f[1]) for f in self.floats]
@@ -4353,9 +4243,7 @@ class Game:
         s.blit(world_map(visible), (-cam, 0))
         for n, node in enumerate(NODES):                       # dirt roads
             if n == 0 or node[1] >= visible:
-            if n == 0 or node[1] >= visible:
                 continue
-            pts = [(p.x - cam, p.y) for p in road_points(n)]
             pts = [(p.x - cam, p.y) for p in road_points(n)]
             open_ = h.unlocked(n)
             for radius, color in ((5, (70, 48, 34)), (3, (214, 178, 116) if open_ else (112, 100, 96))):
@@ -4363,12 +4251,7 @@ class Game:
                     pygame.draw.circle(s, color, p, radius)
             if open_:
                 p = pts[int(self.t * 24 + n) % len(pts)]
-                p = pts[int(self.t * 24 + n) % len(pts)]
                 pygame.draw.circle(s, (255, 245, 190), p, 2)
-        edge = REGION_X[min(visible, 3)] if visible < 4 else MAP_W
-        s.blit(map_overlay(), (0, 0), (cam, 0, max(0, min(W, edge - cam)), VIEW.h))
-        map_life(s, cam, self.t, visible)
-        draw_borders(s, cam, visible)
         edge = REGION_X[min(visible, 3)] if visible < 4 else MAP_W
         s.blit(map_overlay(), (0, 0), (cam, 0, max(0, min(W, edge - cam)), VIEW.h))
         map_life(s, cam, self.t, visible)
@@ -4445,14 +4328,6 @@ class Game:
                     self.start_battle(n)
                     return
                 self.cam_to = NODES[n][2][0] - W // 2     # scrolled away: show it first
-        here = sum(cam + W // 2 >= b for b in REGION_X[1:4])          # the borders carry signs; this names where you are
-        if here < visible:
-            ui.text(REGIONS[here][0].upper(), (8, 6), (255, 230, 160), 20)
-        for reg in range(visible, 3):
-            cx = REGION_X[reg] + (150 if reg == 1 else 210) - cam
-            if 100 < cx < W - 100:
-                ui.text("UNEXPLORED", (cx, 124), (215, 215, 225), 22, "center")
-                ui.text("Claim the previous crown shard", (cx, 140), (185, 185, 200), 15, "center")
         here = sum(cam + W // 2 >= b for b in REGION_X[1:4])          # the borders carry signs; this names where you are
         if here < visible:
             ui.text(REGIONS[here][0].upper(), (8, 6), (255, 230, 160), 20)
@@ -5144,38 +5019,8 @@ WEB_FIT = """
 """ % (W * 2, H * 2, W * 2, H * 2)
 
 
-# pygbag sizes its canvas before the game has opened a window, which leaves a square. This keeps it 16:9.
-WEB_FIT = """
-(function () {
-  var c = document.getElementById('canvas') || document.querySelector('canvas');
-  function fit() {
-    var k = Math.min(window.innerWidth / %d, window.innerHeight / %d);
-    var w = Math.floor(%d * k), h = Math.floor(%d * k);
-    var css = {position: 'fixed', width: w + 'px', height: h + 'px', left: Math.floor((window.innerWidth - w) / 2) + 'px',
-               top: Math.floor((window.innerHeight - h) / 2) + 'px', right: 'auto', bottom: 'auto', margin: '0',
-               padding: '0', border: '0', transform: 'none', 'max-width': 'none', 'max-height': 'none',
-               'image-rendering': 'pixelated'};
-    for (var key in css) if (c.style.getPropertyValue(key) !== css[key]) c.style.setProperty(key, css[key], 'important');
-    document.body.style.background = '#000';
-    document.body.style.overflow = 'hidden';
-  }
-  fit();
-  window.addEventListener('resize', fit);
-  document.addEventListener('fullscreenchange', fit);
-  setInterval(fit, 300);
-})();
-""" % (W * 2, H * 2, W * 2, H * 2)
-
-
 async def main():
     pygame.init()
-    pygame.display.set_mode((W * 2, H * 2), 0 if Storage.web else pygame.RESIZABLE)
-    if Storage.web:
-        try:
-            import platform
-            platform.window.eval(WEB_FIT)
-        except Exception as error:
-            print("Canvas fit failed:", error)
     pygame.display.set_mode((W * 2, H * 2), 0 if Storage.web else pygame.RESIZABLE)
     if Storage.web:
         try:
