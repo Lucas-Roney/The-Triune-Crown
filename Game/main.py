@@ -521,7 +521,14 @@ ACHIEVEMENTS = [  # id, name, description, stat, goal, reward (points = attribut
     ("deaths", "Humble Pie", "Be defeated 10 times.", "deaths", 10, ("points", 2)),
     ("close", "Close Call", "Win a battle with under 10% life left.", "close", 1, ("skill", 1)),
     ("auto", "Set and Forget", "Win 10 battles on auto replay.", "auto_wins", 10, ("points", 3)),
+    ("swift", "Swift Justice", "With every other achievement earned, beat the Hollow Monarch in under 10 seconds of fighting.",
+     "swift", 1, ("gear", 1)),      # secret: only appears once the others are done
 ]
+ACH_HINTS = {"first_win": "A beginning.", "kills100": "Quantity has a quality all its own.", "kills1000": "Keep going.",
+             "lvl10": "Grow.", "lvl25": "Grow more.", "skills10": "Study.", "shard1": "Something shiny waits.",
+             "crown": "Three of a kind.", "trail": "Keep walking.", "ending": "Every tale ends.", "epic": "Luck of the draw.",
+             "royal": "Better luck.", "recycler": "Waste not.", "forge10": "Hammer time.", "deaths": "Pride falls.",
+             "close": "Barely.", "auto": "Let it run.", "swift": "Make quick work of the Monarch."}
 REWARD_NAMES = {"points": "attribute point", "skill": "skill point", "scrap": "scrap"}
 
 
@@ -533,6 +540,8 @@ def achv_value(h, stat):
 
 def reward_text(reward):
     n = reward[1]
+    if reward[0] == "gear":
+        return "Prismatic gear"
     return f"+{n} scrap" if reward[0] == "scrap" else f"+{n} {REWARD_NAMES[reward[0]]}{'s' if n > 1 else ''}"
 
 
@@ -1096,6 +1105,11 @@ def item_icon(item, fav):
                 d.polygon(s, m, [(2, 3), (8, 4), (13, 8), (16, 15), (12, 14), (8, 10), (3, 8)])
                 d.line(s, fav, (6, 5), (5, 9), 2)
                 d.line(s, fav, (12, 8), (9, 12), 2)
+            elif kind == "Crown":
+                d.polygon(s, gold, [(2, 14), (1, 4), (5, 8), (9, 2), (13, 8), (17, 4), (16, 14)])
+                d.rect(s, (200, 150, 60), (2, 12, 15, 4))
+                for i, x in enumerate((4, 9, 14)):
+                    d.rect(s, SHARD_COLORS[i], (x, 12, 2, 2))
             else:
                 d.rect(s, m, (6, 2, 7, 6))
                 d.rect(s, m, (4, 8, 11, 6))
@@ -1789,6 +1803,7 @@ class UI:
         self.s = screen
         self.fonts, self.texts, self.hover = {}, {}, {}
         self.mouse, self.click, self.down, self.tip = (0, 0), False, False, None
+        self.fixed_tip = False      # enemy info sits in the bottom-right corner instead of following the mouse
         self.wheel = 0          # scroll-wheel notches this frame
         self.block = None      # rect of a floating panel that swallows input underneath
 
@@ -1885,6 +1900,8 @@ class UI:
         h = len(lines) * 12 + 10
         x = max(2, min(self.mouse[0] + 10, W - w - 4))
         y = self.mouse[1] + 12 if self.mouse[1] + 12 + h < H else max(2, self.mouse[1] - h - 4)
+        if self.fixed_tip:
+            x, y = W - w - 12, H - h - 12
         self.panel((x, y, w, h), (22, 18, 34))
         for i, line in enumerate(lines):
             self.text(line, (x + 7, y + 6 + i * 12))
@@ -1946,9 +1963,23 @@ def make_item(level, slot=None, rarity=None, luck=0.0, slots=None):
             "stats": stats, "name": f"{name} {material(level)[1]} {kind}"}
 
 
+def crown_relic():
+    """The reward for beating the game: stronger than any dropped item (about 1.5x the best roll), far below admin gear."""
+    return {"uid": random.getrandbits(40), "slot": "relic", "kind": "Crown", "ilvl": 22, "rarity": len(RARITIES) - 1,
+            "name": "The Triune Crown", "crown": True,
+            "stats": {"life": 400, "dmg": 70, "armor": 100, "aspd": 45, "magic": 62, "agility": 45, "divinity": 45}}
+
+
 def dim_orb():
     return {"uid": random.getrandbits(40), "slot": "orb", "kind": "Orb", "ilvl": 1, "rarity": 0,
             "stats": {"magic": 5}, "name": "Dim Orb"}
+
+
+def admin_gear():
+    return {slot: {"uid": random.getrandbits(40), "slot": slot, "kind": ITEM_KINDS[slot][0], "ilvl": 19,
+                   "rarity": len(RARITIES) - 1, "name": f"Prismatic {SLOT_NAMES[slot][0]}", "admin": True,
+                   "stats": {"life": 20000, "dmg": 3000, "armor": 2000, "aspd": 25,
+                             "magic": 2000, "agility": 50, "divinity": 30}} for slot in SLOTS}
 
 
 def admin_hero(look=None):
@@ -1957,11 +1988,7 @@ def admin_hero(look=None):
     if look:
         h.look.update(look)
     h.skill_points = 999
-    for slot in SLOTS:
-        h.gear[slot] = {"uid": random.getrandbits(40), "slot": slot, "kind": ITEM_KINDS[slot][0], "ilvl": 19,
-                        "rarity": len(RARITIES) - 1, "name": f"Prismatic {SLOT_NAMES[slot][0]}", "admin": True,
-                        "stats": {"life": 20000, "dmg": 3000, "armor": 2000, "aspd": 25,
-                                  "magic": 2000, "agility": 50, "divinity": 30}}
+    h.gear = admin_gear()
     return h
 
 
@@ -3391,6 +3418,7 @@ class Battle:
         self.taken = set(hero.shards) | ({3} if FINAL_NODE in hero.cleared else set())
         self.speech, self.speech_t, self.jewel = "", 0.0, None
         self.speech_tint = (40, 30, 55)
+        self.fight_t = 0.0           # seconds of actual fighting (waves' breathers excluded)
         self.next_wave()
 
     def refresh(self):
@@ -3462,7 +3490,7 @@ class Battle:
         if self.speech_t > 0:
             taken.append(pygame.Rect(194, 0, 340, 26))
         if self.wave == 0 and self.t < STORY_TIME:
-            taken.append(pygame.Rect(194, 26, 340, 52))
+            taken.append(pygame.Rect(194, 2, 340, 52))
         taken += [pygame.Rect(0, 0, f[6], f[4] * 0.75).move(f[0] - f[6] / 2, f[1] - f[4] * 0.375) for f in self.floats]
         for dx, dy in sorted(((dx, dy) for dx in range(-165, 166, 33) for dy in range(-112, 113, 14)),
                              key=lambda o: abs(o[0]) * 1.2 + abs(o[1])):
@@ -3837,6 +3865,7 @@ class Battle:
                 else:
                     self.finish("VICTORY")
             return
+        self.fight_t += dt
         st, bonus = self.st, self.hero.bonus
         self.heal(bonus("regen") * dt)
         self.poison_t = max(0, self.poison_t - dt)
@@ -4104,12 +4133,15 @@ class Battle:
             ui.text(f[2], (f[0], f[1]), f[3], f[4], "center")
         if self.wave == 0 and self.t < STORY_TIME and not self.over:   # a word about the place as the fight opens
             lines = ui.wrap(PLACES[self.node], 316, 15)
-            ui.panel((196, 28, 336, len(lines) * 12 + 10), (30, 24, 46))
+            ui.panel((196, 4, 336, len(lines) * 12 + 10), (30, 24, 46))
             for i, line in enumerate(lines):
-                ui.text(line, (364, 39 + i * 12), (215, 205, 240), 15, "center", 326)
+                ui.text(line, (364, 15 + i * 12), (215, 205, 240), 15, "center", 326)
+            story_h = len(lines) * 12 + 14
+        else:
+            story_h = 0
         if self.speech_t > 0:
-            ui.panel((196, 4, 336, 19), self.speech_tint)
-            ui.text(self.speech, (364, 13), (255, 244, 220), 15, "center", 324)
+            ui.panel((196, 4 + story_h, 336, 19), self.speech_tint)
+            ui.text(self.speech, (364, 13 + story_h), (255, 244, 220), 15, "center", 324)
         ui.panel((4, 4, 180, 58 if self.st["shield"] else 42), (30, 24, 46))
         ui.text(f"{self.name}  -  Wave {self.wave + 1}/{len(self.waves)}", (11, 10), (255, 225, 140), 15)
         ui.text(f"HP {max(0, round(self.hp))}/{self.st['life']}", (11, 23), size=15)
@@ -4127,9 +4159,10 @@ class Battle:
 # ===================== GAME =====================
 TABS = [("map", "Map"), ("attr", "Stats"), ("skill", "Skills"), ("forge", "Forge"), ("settings", "Options")]
 BIND_NAMES = {"map": "Map", "attr": "Stats", "skill": "Skills", "forge": "Forge", "settings": "Options",
-              "scrap": "Sell / scrap", "equip": "Equip", "auto": "Auto replay"}
+              "scrap": "Sell / scrap", "equip": "Equip", "auto": "Auto replay", "next": "Auto next", "achv": "Achievements"}
 DEFAULT_BINDS = {"map": pygame.K_m, "attr": pygame.K_a, "skill": pygame.K_k, "forge": pygame.K_f,
-                 "settings": pygame.K_o, "scrap": pygame.K_s, "equip": pygame.K_e, "auto": pygame.K_r}
+                 "settings": pygame.K_o, "scrap": pygame.K_s, "equip": pygame.K_e, "auto": pygame.K_r, "next": pygame.K_n,
+                 "achv": pygame.K_c}      # A already opens Stats, so achievements take C
 FIXED_KEYS = "u1234567"    # unequip and the number keys keep their jobs
 NUMBER_KEYS = [pygame.K_1, pygame.K_2, pygame.K_3, pygame.K_4, pygame.K_5, pygame.K_6, pygame.K_7]
 
@@ -4285,6 +4318,8 @@ class Game:
                 c["auto_wins"] = c.get("auto_wins", 0) + 1
             if b.hp < b.st["life"] * 0.1:
                 c["close"] = c.get("close", 0) + 1
+            if b.node == FINAL_NODE and b.fight_t < 10:
+                c["swift"] = 1
         elif b.over == "DEFEAT":
             c["deaths"] = c.get("deaths", 0) + 1
 
@@ -4292,11 +4327,17 @@ class Game:
         h = self.hero
         if self.admin or not h:
             return
+        others = all(a[0] in h.achv for a in ACHIEVEMENTS if a[0] != "swift")
         for aid, name, _, stat, goal, reward in ACHIEVEMENTS:
+            if aid == "swift" and not others:
+                h.counts.pop("swift", None)             # a fast kill only counts once everything else is earned
             if aid not in h.achv and achv_value(h, stat) >= goal:
                 h.achv.add(aid)
                 kind, n = reward
-                if kind == "points":
+                if kind == "gear":
+                    for item in admin_gear().values():
+                        h.give(item)
+                elif kind == "points":
                     h.points += n
                 elif kind == "skill":
                     h.skill_points += n
@@ -4327,15 +4368,25 @@ class Game:
     def achievements_view(self, keys):
         ui, h = self.ui, self.hero
         ui.panel((40, 2, 560, 196))
-        ui.text(f"ACHIEVEMENTS  {len(h.achv)}/{len(ACHIEVEMENTS)}", (320, 14), (255, 220, 120), 20, "center")
-        for i, (aid, name, desc, stat, goal, reward) in enumerate(ACHIEVEMENTS):
-            x, y = 54 + (i // 9) * 280, 30 + (i % 9) * 16
+        shown = [a for a in ACHIEVEMENTS if a[0] != "swift" or all(x[0] in h.achv for x in ACHIEVEMENTS if x[0] != "swift")]
+        ui.text(f"ACHIEVEMENTS  {len(h.achv)}/{len(shown)}", (320, 14), (255, 220, 120), 20, "center")
+        for i, (aid, name, desc, stat, goal, reward) in enumerate(shown):
+            r = pygame.Rect(53 + (i % 6) * 90, 30 + (i // 6) * 48, 84, 43)
             done = aid in h.achv
-            ui.text(("* " if done else "- ") + name, (x, y), (140, 230, 140) if done else (170, 165, 190), 15)
-            ui.text(reward_text(reward) if not done else "done", (x + 262, y), (255, 215, 100) if not done else (120, 190, 120),
-                    15, "topright")
-            if ui.over((x - 4, y - 1, 268, 16)):
-                ui.tip = [name, desc, f"Progress: {min(goal, achv_value(h, stat))}/{goal}", "Reward: " + reward_text(reward)]
+            hot = ui.over(r)
+            ui.panel(r, (40, 52, 40) if done else (30, 26, 44), (120, 200, 120) if done else (240, 210, 120) if hot else (190, 150, 80))
+            if done:
+                ui.text(name, (r.centerx, r.y + 4), (170, 240, 170), 14, "midtop", r.w - 6)
+                ui.text("done", (r.centerx, r.y + 18), (120, 190, 120), 13, "midtop")
+            else:                                     # a padlock keeps the secret
+                pygame.draw.arc(ui.s, (150, 145, 170), (r.centerx - 5, r.y + 4, 10, 12), 0, math.pi, 2)
+                pygame.draw.rect(ui.s, (150, 145, 170), (r.centerx - 7, r.y + 11, 14, 10), border_radius=2)
+                pygame.draw.rect(ui.s, (40, 36, 56), (r.centerx - 1, r.y + 14, 2, 4))
+            ui.text("Prismatic gear" if reward[0] == "gear" else f"+{reward[1]} " + {"points": "stat pts", "skill": "skill pts", "scrap": "scrap"}[reward[0]], (r.centerx, r.bottom - 14),
+                    (255, 215, 100) if not done else (150, 210, 150), 13, "midtop", r.w - 4)
+            if hot:
+                ui.tip = ([name, desc, "Reward: " + reward_text(reward)] if done
+                          else ["???", ACH_HINTS[aid], "Reward: " + reward_text(reward)])
         if ui.button((270, 177, 100, 18), "Back [Esc]", size=15) or pygame.K_ESCAPE in keys:
             self.achv_open = False
 
@@ -4347,8 +4398,8 @@ class Game:
         self.auto, self.auto_t = on, 0.0
 
     def auto_button(self, rect):
-        label = f"Auto {('OFF', 'Retry', 'Next')[self.auto]} [{self.key_name('auto')}]"
-        if self.ui.button(rect, label, active=bool(self.auto), size=15):
+        label = f"Auto {('OFF', 'Retry', 'Next')[self.auto]}" + (f" [{self.key_name('auto')}/{self.key_name('next')}]" if rect[2] > 110 else "")
+        if self.ui.button(rect, label, active=bool(self.auto), size=14 if rect[2] < 110 else 15):
             self.set_auto((self.auto + 1) % 3)
         if self.ui.over(rect):
             self.ui.tip = ["Auto replay: click to cycle", "Retry: replay the level after every fight.",
@@ -4382,7 +4433,7 @@ class Game:
         ui.panel((90, 4, 460, 192))
         ui.text("CONTROLS", (320, 20), (255, 220, 120), 24, "center")
         for i, (action, name) in enumerate(BIND_NAMES.items()):
-            x, y = 108 + (i // 4) * 220, 38 + (i % 4) * 28
+            x, y = 108 + (i // 5) * 220, 34 + (i % 5) * 24
             ui.text(name, (x, y + 6), size=17)
             waiting = self.binding == action
             if ui.button((x + 106, y, 92, 21), "Press a key" if waiting else self.key_name(action), active=waiting, size=15):
@@ -4793,8 +4844,8 @@ class Game:
         if shake:
             ui.s.scroll(random.randint(-3, 3), random.randint(-3, 3))
         if tip:
-            ui.tip = tip
-        self.auto_button((528, 26, 106, 18))
+            ui.tip, ui.fixed_tip = tip, True
+        self.auto_button((548, 26, 86, 18))
         if not b.over:
             self.auto_t = 0.0
             on_button = False
@@ -4811,7 +4862,7 @@ class Game:
                               "Upgrade it in the skill tree. Once per battle."]
                 if pressed or NUMBER_KEYS[i] in keys:
                     b.ability(i)
-            if ui.button((540, 6, 94, 18), "Retreat [Esc]", size=15) or pygame.K_ESCAPE in keys:
+            if ui.button((548, 6, 86, 18), "Retreat [Esc]", size=14) or pygame.K_ESCAPE in keys:
                 self.battle = None
                 self.set_auto(False)
                 self.save()
@@ -5250,7 +5301,15 @@ class Game:
             if self.binds[tab] in keys:
                 self.open_tab(tab)
         if self.binds["auto"] in keys:
-            self.set_auto((self.auto + 1) % 3)
+            self.set_auto(0 if self.auto == 1 else 1)           # retry on, then off
+        if self.binds["next"] in keys:
+            self.set_auto(0 if self.auto == 2 else 2)           # next on, then off
+        if self.binds["achv"] in keys and self.state == "play" and not self.battle:
+            if self.achv_open and self.tab == "settings":
+                self.achv_open = False
+            else:
+                self.open_tab("settings")
+                self.achv_open, self.controls, self.binding = True, False, None
         if self.tab == "skill":
             self.sel, self.hovered = None, None
             self.top_bar()
@@ -5462,8 +5521,13 @@ class Game:
         ui = self.ui
         self.t += dt
         self.dt = dt
-        ui.tip, ui.block = None, None
+        ui.tip, ui.block, ui.fixed_tip = None, None, False
         if self.state == "play":
+            if "ending" in self.hero.seen and "crown_relic" not in self.hero.seen and not self.battle:
+                self.hero.seen.add("crown_relic")           # the crown re-forms as a relic (also for saves that already won)
+                self.hero.give(crown_relic())
+                self.say("You received The Triune Crown (Relic)!", 4.0)
+                self.save()
             self.play(keys)
             b = self.battle
             if b and b.node == FINAL_NODE and b.over == "VICTORY" and "ending" not in self.hero.seen:
