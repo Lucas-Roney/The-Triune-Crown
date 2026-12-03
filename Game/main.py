@@ -4316,7 +4316,7 @@ class Game:
             c["wins"] = c.get("wins", 0) + 1
             if self.auto:
                 c["auto_wins"] = c.get("auto_wins", 0) + 1
-            if b.hp < b.st["life"] * 0.1:
+            if b.hp < b.st["life"] * 0.1 or b.undied:
                 c["close"] = c.get("close", 0) + 1
             if b.node == FINAL_NODE and b.fight_t < 10:
                 c["swift"] = 1
