@@ -567,6 +567,8 @@ PAL = {"k": (20, 16, 28), "g": (92, 180, 90), "G": (52, 118, 70), "w": (240, 240
        "s": (150, 155, 170), "S": (90, 94, 115), "b": (150, 100, 60), "B": (95, 62, 45),
        "r": (200, 60, 60), "y": (250, 205, 70), "p": (140, 90, 180),
        "P": (85, 55, 120), "f": (232, 180, 140), "o": (170, 140, 90)}
+TURTLE_GLYPHS = {"T": "111 010 010 010 010", "U": "101 101 101 101 111", "R": "110 101 110 101 101",
+                 "L": "100 100 100 100 111", "E": "111 100 110 100 111"}
 GLYPHS = {
     "T": "11111 00100 00100 00100 00100 00100 00100", "H": "10001 10001 10001 11111 10001 10001 10001",
     "E": "11111 10000 10000 11110 10000 10000 11111", "R": "11110 10001 10001 11110 10100 10010 10001",
@@ -813,14 +815,14 @@ def material(level):
     return [m for m in MATERIALS if level >= m[0]][-1]
 
 
-def hero_sprite(look, gear, scale, flash=False):
+def hero_sprite(look, gear, scale, flash=False, shock=False):
     """Layered back / three-quarter view; equipped gear is visible."""
     col = {k: v[look[k]][1] for k, v in LOOK_OPTIONS.items()}
     prism = any(i and i.get("admin") for i in gear.values())
     shift = int(pygame.time.get_ticks() / 150) % 24 if prism or RAINBOW in col.values() else 0     # rainbow hues cycle
     col = {k: rainbow_color() if v == RAINBOW else v for k, v in col.items()}
     gkey = tuple((s, i["kind"], i["ilvl"], i["rarity"], bool(i.get("admin"))) if i else None for s, i in gear.items())
-    key = ("hero", tuple(look.values()), gkey, scale, flash, shift)
+    key = ("hero", tuple(look.values()), gkey, scale, flash, shift, shock)
     if key in _sprites:
         return _sprites[key]
     s = pygame.Surface((26, 28), pygame.SRCALPHA)
@@ -924,9 +926,9 @@ def hero_sprite(look, gear, scale, flash=False):
         r(shade(skin, 30), 11, 5, 3, 1)
     r(skin, 13, 8, 2, 2)                   # ear
     r(shade(skin, -45), 14, 9)
-    r((255, 255, 255), 15, 7, 1, 2)
+    r((255, 255, 255), 15, 6 if shock else 7, 1, 3 if shock else 2)
     r(col["Eyes"] or PAL["k"], 16, 7, 1, 2)
-    r(shade(tress, -20), 15, 6, 2, 1)
+    r(shade(tress, -20), 15, 5 if shock else 6, 2, 1)
     r((205, 130, 110), 16, 9)
     r(shade(skin, -30), 11, 11, 5, 1)
     hat, hc = LOOK_OPTIONS["Hat"][look["Hat"]][0], col["Hat Color"]
@@ -2590,8 +2592,8 @@ def tyrant_image(t, wind, blast, rage, frac, flash=False):
     lava = (255, int(105 + 80 * pulse + 70 * heat), int(30 + 60 * heat))
     breathe = round(math.sin(t * 2) * 1.2 - 2 * wind)
     for side, cx in ((-1, 17), (1, 59)):                       # smoke from both craters
-        for i in range(5):
-            k = (t * .5 + i / 5 + (side > 0) * .1) % 1
+        for i in range(5 + int(7 * wind)):
+            k = (t * (.5 + wind * .5) + i / (5 + int(7 * wind)) + (side > 0) * .1) % 1
             shade_ = 70 + int(60 * k)
             pygame.draw.circle(smoke, (shade_, shade_ - 8, shade_, int(190 * (1 - k))),
                                (int(cx + side * k * 8 + math.sin(t * 2 + i) * 2), int(17 - k * 17)), int(3 + 5 * k))
@@ -2929,8 +2931,42 @@ def title_letters():
     return _cache["title_letters"]
 
 
+def title_event(t, start, length=3.4, cycle=26.0):
+    """A boss's little show: (strength 0..1, progress 0..1), repeating every cycle seconds."""
+    k = ((t - start) % cycle) / length
+    if k >= 1:
+        return 0.0, 0.0
+    return min(1.0, k * 5, (1 - k) * 3), k
+
+
+def open_url(url):
+    try:
+        import platform
+        platform.window.open(url, "_blank")             # in the browser build
+    except Exception:
+        try:
+            import webbrowser
+            webbrowser.open(url)
+        except Exception:
+            pass
+
+
 def draw_title_scene(s, t, saved):
-    s.blit(title_backdrop(), (0, 0))
+    bd = title_backdrop()
+    s.blit(bd, (0, 0))
+    thorn, thorn_k = title_event(t, 4)
+    tyr, tyr_k = title_event(t, 12)
+    queen_e, queen_k = title_event(t, 20)
+    if thorn > .02:                                                           # trees ruffle and the ground shakes
+        for y in range(262, 360, 3):
+            off = int(math.sin(y * .45 + t * 36) * (1 + (356 - y) / 18) * thorn)
+            if off:
+                s.blit(bd, (off, y), (0, y, 236, 3))
+    if tyr > .02:
+        for y in range(300, 360, 3):
+            off = int(math.sin(y * .7 + t * 40) * 1.6 * tyr)
+            if off:
+                s.blit(bd, (410 + off, y), (410, y, 230, 3))
     for i in range(110):                                                      # twinkling stars
         glint = math.sin(t * (1 + i % 3) + i * 2.3)
         if glint > -0.4:
@@ -2943,15 +2979,57 @@ def draw_title_scene(s, t, saved):
     if k < 1:
         x, y = 60 + 520 * ((int(t / 6) * 0.37) % 0.8) + k * 130, 14 + k * 50
         pygame.draw.line(s, (255, 245, 220), (x - 26, y - 10), (x, y), 1)
+    for li, ch in enumerate("TURTLE"):                                        # a very faint constellation spells it out
+        for row, bits in enumerate(TURTLE_GLYPHS[ch].split()):
+            for col, b in enumerate(bits):
+                if b == "1":
+                    lum = 98 + int(8 * math.sin(t * .8 + li + row))
+                    s.fill((lum, lum - 6, lum + 52), (26 + li * 13 + col * 3, 22 + row * 3, 1, 1))
+    ghost = boss_frame("title_ghost", monarch_image, t, 0, 0, 1, 0).copy()   # the Monarch watches from behind the planet
+    ghost.set_alpha(16)
+    s.blit(pygame.transform.scale(ghost, (190, 155)), (486, 40))
+    pygame.draw.circle(s, (74, 58, 120), (578, 108), 20)
+    pygame.draw.circle(s, (104, 82, 150), (572, 102), 12)
+    pygame.draw.ellipse(s, (190, 160, 225), (546, 100, 66, 17), 1)
     # the two risen crown bearers, the queen, and the hero facing them (bare once their shard is taken)
     taken = saved.get("shards", []) if saved else []
-    s.blit(boss_frame("title_thorn", thornlord_image, t, 0, 0, 1, 0 if 0 in taken else 1), (2, 206))
-    s.blit(boss_frame("title_tyrant", tyrant_image, t, 0, 0, 1, 0 if 1 in taken else 1), (488, 208))
-    queen = pygame.transform.scale(boss_frame("title_queen", queen_image, t, 0, 0, 1, 0 if 2 in taken else 1), (114, 93))
+    s.blit(boss_frame("title_thorn", thornlord_image, t, round(thorn, 1), 0, 3 if thorn > .15 and int(t * 8) % 2 == 0 else 1,
+                      0 if 0 in taken else 1), (2, 206))
+    s.blit(boss_frame("title_tyrant", tyrant_image, t, round(tyr, 1), 0, 1, 0 if 1 in taken else 1), (488, 208))
+    queen = pygame.transform.scale(boss_frame("title_queen", queen_image, t, round(queen_e, 1), 0, 1, 0 if 2 in taken else 1), (114, 93))
     s.blit(queen, queen.get_rect(midbottom=(456, 346)))
+    if thorn > .02:                                                           # thorny roots burst from the ground
+        for i in range(9):
+            x0, grow = 12 + i * 24, thorn * (26 + (i * 13) % 34)
+            pts = [(x0 + math.sin(j * .6 + i) * 5, 350 - j * 4 - (i % 3) * 3) for j in range(int(grow / 4) + 1)]
+            if len(pts) > 1:
+                pygame.draw.lines(s, (44, 96, 46), False, pts, 3)
+                pygame.draw.lines(s, (96, 150, 64), False, pts, 1)
+                for j in range(1, len(pts), 2):
+                    px, py = pts[j]
+                    sd = 1 if j % 4 == 1 else -1
+                    pygame.draw.polygon(s, (190, 170, 110), [(px, py), (px + sd * 5, py - 3), (px + sd * 1, py - 2)])
+    if tyr > .02:                                                             # the ground bubbles and cracks, lava showing
+        for i in range(11):
+            x, y = 428 + i * 19, 330 + (i * 7) % 22
+            for dx, dy in ((8, 3), (13, -1)):
+                pygame.draw.line(s, (255, 200, 70), (x + dx - 8, y + dy - 3), (x + dx, y + dy), 1 + int(tyr * 2))
+            k = (t * 1.2 + i * .37) % 1
+            pygame.draw.circle(s, (255, 150, 50), (x + 6, int(y - k * 5)), int(1 + 3 * k * tyr), 1)
+    if queen_e > .02:                                                         # ice spikes lengthen, a shield rises
+        for i in range(9):
+            x, y = 252 + i * 17, 340 + (i * 5) % 12
+            h = (9 + (i * 7) % 9) * (1 + 1.6 * queen_e)
+            pygame.draw.polygon(s, (190, 226, 255), [(x - 4, y), (x - 1, y - h), (x + 1, y - h * .6), (x + 4, y)])
+            pygame.draw.line(s, (245, 252, 255), (x - 1, y - h), (x - 1, y - 2))
+        gather = min(1, queen_k / .35)
+        draw_ice_dome(s, 456, 348, gather, queen_k > .35, max(0.2, 1 - max(0, queen_k - .35) / .65 * .6), 56, 60)
     look = saved.get("look") if saved else None
     gear = saved.get("gear", {}) if saved else {}
-    hero = hero_sprite(look or {k: 0 for k in LOOK_OPTIONS}, {k: gear.get(k) for k in SLOTS}, 3)
+    hero = hero_sprite(look or {k: 0 for k in LOOK_OPTIONS}, {k: gear.get(k) for k in SLOTS}, 3,
+                       shock=max(thorn, tyr, queen_e) > .2)
+    if 7 < t % 12 < 9.3:                                                      # now and then the hero glances away
+        hero = pygame.transform.flip(hero, True, False)
     s.blit(hero, hero.get_rect(midbottom=(196, 348 + int(math.sin(t * 2.6) * 1.5))))
     for i in range(46):                                                       # leaves, snow and embers
         k = (t * (.12 + (i % 5) * .025) + i * .177) % 1
@@ -2961,20 +3039,14 @@ def draw_title_scene(s, t, saved):
             s.fill((235, 245, 255), (int(230 + (i * 29) % 190 + math.sin(t + i) * 6), int(180 + k * 175), 2, 2))
         else:
             s.fill((255, 130 + int(110 * k), 45), (int(420 + (i * 37) % 215 + math.sin(t * 3 + i) * 5), int(352 - k * 160), 2, 2))
-    # crown with the three jewels circling it
+    # the crown, its three sockets empty, with the shards circling it
     cy = 32 + math.sin(t * 2) * 2
     orbit = [(math.cos(t * 1.1 + i * math.tau / 3), math.sin(t * 1.1 + i * math.tau / 3), i) for i in range(3)]
     for dx, dy, i in orbit:
         if dy < 0:
             draw_shard(s, 320 + dx * 62, cy + 3 + dy * 12, i, True, 6)
-    pts = [(290, cy + 20), (286, cy - 8), (303, cy + 5), (320, cy - 20), (337, cy + 5), (354, cy - 8), (350, cy + 20)]
-    pygame.draw.polygon(s, (230, 175, 50), pts)
-    pygame.draw.polygon(s, (255, 230, 130), pts, 2)
-    pygame.draw.line(s, (150, 100, 30), (294, cy + 14), (346, cy + 14), 2)
-    for x, y in ((286, cy - 10), (320, cy - 22), (354, cy - 10)):
-        pygame.draw.circle(s, (255, 240, 170), (x, int(y)), 3)
-    for i, x in enumerate((303, 320, 337)):
-        draw_shard(s, x, cy + 6, i, True, 5)
+    crown = crown_image(3, (False, False, False))
+    s.blit(crown, crown.get_rect(center=(320, int(cy) + 4)))
     for dx, dy, i in orbit:
         if dy >= 0:
             draw_shard(s, 320 + dx * 62, cy + 3 + dy * 12, i, True, 8)
@@ -3071,51 +3143,78 @@ def draw_ice_dome(s, x, y, gather, solid, left, rx=68, ry=70):
         pygame.draw.line(s, (255, 255, 255), (px, py - h + 1), (px, py))
 
 
-def monarch_image(t, wind, slam, rage, frac, flash=False):
-    """Layers: halo ring, starry cape, robe, hollow head, floating gauntlets, orbiting motes, triple crown."""
+def monarch_image(t, wind, slam, rage, frac, flash=False, opts=None):
+    """Layers: halo, starry cape, draped robe with its tiny cosmos, orb, mantle collar, gauntlets, hood with floating eyes, crown."""
     s = pygame.Surface((76, 62), pygame.SRCALPHA)
-    void, robe, robe2, trim = (22, 12, 40), (62, 36, 98), (96, 58, 140), (226, 186, 82)
+    d = pygame.draw
+    o = opts or {}          # scene options: hands, gems (sockets filled), crown, mouth (0..1)
+    void, robe, robe2, deep, trim = (22, 12, 40), (62, 36, 98), (96, 58, 140), (40, 22, 66), (226, 186, 82)
     hy = round(math.sin(t * 1.5) * 2 - 2 * wind)
-    ring = pygame.Rect(12, 2 + hy, 52, 30)
-    pygame.draw.ellipse(s, (150, 110, 220), ring, 2)
+    d.ellipse(s, (150, 110, 220), pygame.Rect(12, 2 + hy, 52, 30), 2)
     for i in range(10):
         a = t * (.8 + 3 * wind) + i * math.tau / 10
         s.fill((255, 240, 190), (int(38 + math.cos(a) * 26), int(17 + hy + math.sin(a) * 15), 2, 2))
     cape = [(24, 26 + hy), (52, 26 + hy), (68, 56 + math.sin(t * 2) * 3), (58, 52), (52, 60), (44, 54), (38, 61),
             (32, 54), (24, 60), (18, 52), (8, 56 + math.sin(t * 2 + 2) * 3)]
-    pygame.draw.polygon(s, void, cape)
+    d.polygon(s, void, cape)
     for i in range(24):                                          # stars inside the cape
         x, y = 18 + (i * 17) % 40, 32 + (i * 11) % 22
         if int(t * 3 + i) % 4:
             s.fill((200, 180, 255) if i % 3 else (255, 255, 255), (x, y, 1, 1))
-    pygame.draw.lines(s, robe2, False, cape[1:], 2)
-    pygame.draw.polygon(s, robe, [(30, 28 + hy), (46, 28 + hy), (48, 48), (42, 56), (38, 50), (34, 56), (28, 48)])
-    pygame.draw.line(s, trim, (38, 30 + hy), (38, 50))
-    for side in (-1, 1):                                         # pauldrons
-        pygame.draw.polygon(s, robe2, [(38 + side * 7, 25 + hy), (38 + side * 22, 22 + hy), (38 + side * 17, 33 + hy)])
-        pygame.draw.line(s, trim, (38 + side * 7, 25 + hy), (38 + side * 22, 22 + hy))
-    core = int(3 + 2 * math.sin(t * 5) + 3 * wind)
-    pygame.draw.circle(s, (190, 130, 255), (38, 38 + hy), core)
-    pygame.draw.circle(s, void, (38, 38 + hy), max(1, core - 2))
-    for side in (-1, 1):                                         # floating gauntlets
+    d.lines(s, robe2, False, cape[1:], 2)
+    body = [(27, 34 + hy), (49, 34 + hy), (55, 54), (49, 60), (43, 55), (38, 61), (33, 55), (27, 60), (21, 54)]
+    d.polygon(s, robe, body)
+    d.polygon(s, deep, [(27, 34 + hy), (33, 34 + hy), (31, 55), (27, 60), (21, 54)])        # shaded left side
+    for x in (30, 34, 42, 46):                                                              # draping folds
+        d.line(s, deep, (x, 40 + hy), (x + (x - 38) // 3, 57))
+    d.line(s, robe2, (49, 34 + hy), (55, 54))
+    d.lines(s, robe2, False, [(21, 54), (27, 60), (33, 55), (38, 61), (43, 55), (49, 60), (55, 54)])
+    for i in range(14):                                          # stars flow down the robe
+        x, y = 24 + (i * 7) % 28, 38 + (i * 5) % 20
+        if int(t * 2 + i) % 3 and 22 + max(0, y - 54) < x < 54 - max(0, y - 54):
+            s.fill((220, 200, 255), (x, y, 1, 1))
+    s.fill((150, 205, 255), (29, 50, 2, 2))                      # a ringed planet,
+    s.fill((255, 225, 150), (28, 51, 4, 1))
+    s.fill((255, 222, 90), (45, 40, 2, 2))                       # a sun,
+    s.set_at((44, 41), (255, 140, 50))
+    s.set_at((47, 40), (255, 140, 50))
+    s.fill((190, 130, 255), (43, 49, 3, 3))                      # and a black hole
+    s.set_at((44, 50), void)
+    core = int(4 + 2 * math.sin(t * 5) + 3 * wind)
+    d.circle(s, (120, 70, 190), (38, 45), core + 2, 1)
+    d.circle(s, (190, 130, 255), (38, 45), core)
+    d.circle(s, void, (38, 45), max(1, core - 2))
+    s.set_at((38, 45), (240, 210, 255))
+    collar = [(17, 29 + hy), (30, 24 + hy), (46, 24 + hy), (59, 29 + hy), (55, 36 + hy), (38, 39 + hy), (21, 36 + hy)]
+    d.polygon(s, robe2, collar)
+    d.polygon(s, deep, [(21, 36 + hy), (38, 39 + hy), (55, 36 + hy), (52, 33 + hy), (38, 36 + hy), (24, 33 + hy)])
+    d.line(s, (130, 84, 176), (30, 25 + hy), (46, 25 + hy))
+    d.lines(s, trim, False, [(17, 29 + hy), (21, 36 + hy), (38, 39 + hy), (55, 36 + hy), (59, 29 + hy)])
+    d.polygon(s, trim, [(38, 31 + hy), (41, 35 + hy), (38, 39 + hy), (35, 35 + hy)])         # gold clasp
+    s.set_at((37, 34 + hy), (255, 246, 190))
+    s.set_at((38, 36 + hy), (190, 130, 255))
+    for side in (-1, 1) if o.get("hands", True) else ():          # floating gauntlets
         gx = 38 + side * (28 - 6 * wind) - 8 * slam
         gy = 40 + math.sin(t * 2.3 + side) * 3 - 14 * wind + 6 * slam
-        pygame.draw.circle(s, robe2, (int(gx), int(gy)), 5)
-        for d in (-4, 0, 4):
-            pygame.draw.line(s, trim, (gx + d * .6, gy + 3), (gx + d, gy + 8), 2)
-        pygame.draw.circle(s, (240, 210, 255), (int(gx), int(gy)), 1 + int(2 * wind))
-    pygame.draw.polygon(s, robe2, [(29, 15 + hy), (47, 15 + hy), (49, 25 + hy), (38, 31 + hy), (27, 25 + hy)])
-    pygame.draw.polygon(s, void, [(31, 17 + hy), (45, 17 + hy), (46, 24 + hy), (38, 28 + hy), (30, 24 + hy)])
-    eye = (255, 90, 120) if rage >= 3 else (255, 244, 200)
-    for x in (33, 41):
-        s.fill(eye, (x, 20 + hy, 3, 2 + int(wind)))
-    gems = [((30, 12 + hy), 0), ((38, 9 + hy), 1), ((46, 12 + hy), 2)]
-    if frac > 0:                                                 # only the Triune Crown sits on his head
-        pygame.draw.polygon(s, trim, [(25, 16 + hy), (24, 6 + hy), (30, 10 + hy), (32, 3 + hy), (35, 9 + hy), (38, hy),
-                                      (41, 9 + hy), (44, 3 + hy), (46, 10 + hy), (52, 6 + hy), (51, 16 + hy)])
-        pygame.draw.line(s, (255, 232, 140), (26, 15 + hy), (50, 15 + hy))
-        for (x, y), i in gems:
-            draw_shard(s, x, y, i, True, 5 if i == 1 else 4)
+        d.circle(s, robe2, (int(gx), int(gy)), 5)
+        for dd in (-4, 0, 4):
+            d.line(s, trim, (gx + dd * .6, gy + 3), (gx + dd, gy + 8), 2)
+        d.circle(s, (240, 210, 255), (int(gx), int(gy)), 1 + int(2 * wind))
+    hood = [(27, 27 + hy), (29, 13 + hy), (34, 8 + hy), (43, 8 + hy), (47, 13 + hy), (49, 27 + hy), (43, 25 + hy), (38, 28 + hy), (33, 25 + hy)]
+    d.polygon(s, robe, hood)
+    d.polygon(s, deep, [(27, 27 + hy), (29, 13 + hy), (32, 10 + hy), (32, 22 + hy), (33, 25 + hy)])
+    d.lines(s, robe2, False, [(34, 8 + hy), (43, 8 + hy), (47, 13 + hy), (49, 27 + hy)])
+    d.polygon(s, void, [(32, 15 + hy), (44, 15 + hy), (43, 24 + hy), (38, 27 + hy), (33, 24 + hy)])
+    eye = (255, 90, 120) if rage >= 3 else (214, 136, 255)
+    for side in (-1, 1):                                         # two beady eyes floating in the dark
+        x, y = 38 + side * 4, 19 + hy + round(math.sin(t * 3 + side))
+        s.fill((74, 38, 112), (x - 2, y - 1, 4, 4))
+        s.fill(eye, (x - 1, y, 2, 2 + int(wind)))
+    if o.get("mouth", 0) > 0:                                    # a cry of despair
+        d.ellipse(s, (150, 70, 170), (35, 21 + hy, 6, int(2 + 5 * o["mouth"])), 1)
+    gems = [((33, 13 + hy), 0), ((38, 13 + hy), 1), ((43, 13 + hy), 2)]
+    if o.get("crown", frac > 0):                                 # only the Triune Crown sits on his head, bobbing with it
+        s.blit(crown_pixels(o.get("gems", (True, True, True))), (28, 3 + hy))
     return finish_boss(s, None, None, 0, frac, t, flash, gems)
 
 
@@ -3260,13 +3359,151 @@ def draw_portrait(s, r, speaker, t, hero):
         s.blit(img, area.move(r.centerx - area.w // 2 - area.x, r.centery - area.h // 2 - area.y), area)
 
 
-def draw_scene(s, region, picture, speaker, t, progress, hero):
-    """The animated stage above the dialogue box."""
+def scene_bg(s, region, t):
     bg = _cache.get(("scene", region))
     if bg is None:
         bg = _cache["scene", region] = pygame.transform.scale(backdrop(region), (768, 240))
     s.fill((10, 6, 22))
     s.blit(bg, (int(-64 + math.sin(t * .25) * 50), 0))
+
+
+def soft_circle(r, col, a):
+    key = ("soft", r, col, a // 16)
+    if key not in _sprites:
+        c = pygame.Surface((r * 2, r * 2), pygame.SRCALPHA)
+        pygame.draw.circle(c, (*col, a), (r, r), r)
+        _sprites[key] = c
+    return _sprites[key]
+
+
+def draw_vapor(s, cx, cy, spread, t, amount, rise=50):
+    """Three layers of purple smoke: dark, mid and pale wisps that swirl and rise."""
+    layers = ((( 60, 28, 100), 12, .35), ((120, 70, 180), 9, .55), ((195, 150, 245), 6, .8))
+    for li, (col, size, speed) in enumerate(layers):
+        for i in range(int(34 * amount)):
+            k = (t * speed * .5 + i * .6180339 + li * .31) % 1
+            a = i * 2.399 + li + math.sin(t * .8 + i) * .6
+            x = cx + math.cos(a) * spread * (.25 + .75 * ((i * 7 + li) % 10) / 10) + math.sin(t * 1.3 + i * 1.7) * 6 * k
+            y = cy + math.sin(a) * spread * .5 - k * rise
+            r = max(2, int(size * (.5 + k)))
+            s.blit(soft_circle(r, col, int(150 * (1 - k) * (1 - .15 * li)) + 10), (int(x) - r, int(y) - r))
+
+
+def draw_intro(s, t, line, lt, hero):
+    """Storyboard for the opening: the Monarch's rage, the shards landing in each realm, and the one who stood unfazed."""
+    cx = 320
+    if line <= 2:
+        scene_bg(s, 3, t)
+        o = {"gems": (False,) * 3} if line == 2 else {}
+        img = monarch_image(t, .15 + .25 * math.sin(t * 2) + (.5 if line == 2 else 0), 0, 3 if line == 2 else 1, 1, False, o)
+        big = pygame.transform.scale(img, (228, 186))
+        r = big.get_rect(midbottom=(cx, 226 + math.sin(t * 1.4) * 5))
+        s.blit(big, r)
+        if line == 1:
+            veil = pygame.Surface((W, 240), pygame.SRCALPHA)
+            veil.fill((120, 0, 30, min(70, int(lt * 40))))
+            s.blit(veil, (0, 0))
+        if line == 2:                                                       # he screams and the crystals burst from his crown
+            if lt < .35:
+                fl = pygame.Surface((W, 240))
+                fl.fill((255, 255, 255))
+                fl.set_alpha(int(255 * (1 - lt / .35)))
+                s.blit(fl, (0, 0))
+            for i, tx, ty in ((0, -80, 190), (1, 330, -60), (2, 720, 160)):
+                x0, y0 = r.x + 3 * (33 + 5 * i), r.y + 3 * 13
+                k = min(1, max(0, (lt - .1) / 1.5)) ** 1.4
+                x, y = x0 + (tx - x0) * k, y0 + (ty - y0) * k
+                for j in range(1, 7):
+                    s.fill(SHARD_COLORS[i], (int(x - (tx - x0) * .03 * j), int(y - (ty - y0) * .03 * j), 5 - j // 2, 5 - j // 2))
+                draw_shard(s, x, y, i, True, 16)
+        return
+    realm = (int(lt / 2.4) % 3) if line == 3 else 0
+    scene_bg(s, realm, t)
+    if line == 3:                                                           # a shard lands in each realm
+        vt = lt % 2.4
+        gx, gy = cx, 178
+        k = min(1, vt / .7)
+        g = max(0, min(1, (vt - .7) / 1.2))
+        if realm == 0:                                                      # vines coil around it
+            for i in range(9):
+                pts = [(gx + math.sin(j * .7 + i * 1.3) * (10 + j * 2.5) * (i % 2 * 2 - 1), gy + 40 - j * 11 * g) for j in range(int(9 * g) + 1)]
+                if len(pts) > 1:
+                    pygame.draw.lines(s, (46, 110, 52), False, pts, 3)
+                    pygame.draw.lines(s, (110, 180, 76), False, pts, 1)
+                    for px, py in pts[1::2]:
+                        pygame.draw.polygon(s, (90, 170, 70), [(px, py), (px + 6, py - 4), (px + 2, py + 2)])
+        elif realm == 1:                                                    # a volcano swells behind it
+            h = 150 * g
+            if h > 4:
+                pygame.draw.polygon(s, (58, 34, 40), [(gx - 110, 228), (gx - 14, 228 - h), (gx + 14, 228 - h), (gx + 110, 228)])
+                pygame.draw.polygon(s, (255, 120, 40), [(gx - 14, 228 - h), (gx + 14, 228 - h), (gx + 6, 228 - h + 10), (gx - 6, 228 - h + 10)])
+                for i in range(6):
+                    pygame.draw.line(s, (255, 150, 50), (gx - 6 + i * 3, 228 - h + 10), (gx - 40 + i * 16, 228 - h * .35), 2)
+                draw_vapor(s, gx, 228 - h, 20, t, .5, 80)
+        else:                                                               # icicles and frost crystallise around it
+            for i in range(13):
+                x, h = gx - 130 + i * 21, (30 + (i * 17) % 44) * g
+                pygame.draw.polygon(s, (190, 226, 255), [(x - 7, 232), (x, 232 - h), (x + 7, 232)])
+                pygame.draw.line(s, (245, 252, 255), (x, 232 - h), (x - 1, 226))
+            for i in range(20):
+                s.fill((240, 250, 255), (int(gx - 120 + (i * 41 + t * 20) % 240), int(120 + (i * 29 + t * 25) % 100), 2, 2))
+        sy = -20 + (gy - 18 + 20) * k
+        if k < 1:
+            pygame.draw.line(s, SHARD_COLORS[realm], (gx, sy - 60 * k), (gx, sy), 3)
+        else:
+            ring = int((vt - .7) * 140)
+            if 0 < ring < 130:
+                pygame.draw.circle(s, SHARD_COLORS[realm], (gx, gy + 14), ring, 2)
+        draw_shard(s, gx, sy + math.sin(t * 3) * (k >= 1) * 3, realm, True, 26)
+    elif line == 4:                                                         # creatures fall into a rage
+        veil = pygame.Surface((W, 240), pygame.SRCALPHA)
+        veil.fill((50, 0, 10, 110))
+        s.blit(veil, (0, 0))
+        for i in range(9):
+            if lt > i * .25:
+                x, y = 40 + (i * 71) % 560, 120 + (i * 37) % 90
+                on = 255 if int(t * 5 + i) % 7 else 80
+                for dx in (-5, 5):
+                    pygame.draw.polygon(s, (255, 40, 40), [(x + dx - 3, y), (x + dx + 3, y - 2), (x + dx + 3, y + 2)])
+                    s.fill((255, 200, 120), (x + dx, y - 1, 1, 2))
+    else:                                                                   # one who is unfazed
+        img = hero_sprite(hero.look, hero.gear, 5)
+        s.blit(img, img.get_rect(midbottom=(cx, 232 + math.sin(t * 1.6) * 1.5)))
+
+
+def draw_summon(s, t, line, lt, hero):
+    """The Monarch lifts a hand and drags the crown to him with his mind."""
+    scene_bg(s, 3, t)
+    k = 0.0 if line < 2 else 1.0 if line > 2 else min(1.0, lt / 2.8)
+    k = k * k * (3 - 2 * k)
+    wind = (0, .45, 1, .8, .9)[min(line, 4)]
+    img = monarch_image(t, wind, 0, 1, 1, False, {"crown": k >= 1})
+    big = pygame.transform.scale(img, (228, 186))
+    r = big.get_rect(midbottom=(498, 224 + math.sin(t * 1.4) * 5))
+    s.blit(big, r)
+    hero_img = hero_sprite(hero.look, hero.gear, 4)
+    s.blit(hero_img, hero_img.get_rect(midbottom=(132 + (16 if line == 3 else 0), 226)))
+    if k < 1:
+        hand = (r.x + 48, r.y + 78 - int(wind * 6))
+        x0, y0, x1, y1 = 196, 104, r.x + 115, r.y + 27
+        x, y = x0 + (x1 - x0) * k, y0 + (y1 - y0) * k - math.sin(k * math.pi) * 34
+        if line >= 2:
+            for i in range(3):                                              # his will, as wavering strands
+                pts = [(hand[0] + (x - hand[0]) * j / 10, hand[1] + (y - hand[1]) * j / 10 + math.sin(t * 9 + j * .9 + i * 2) * 5) for j in range(11)]
+                pygame.draw.lines(s, (210, 150, 255) if i != 1 else (255, 230, 255), False, pts, 2 if i != 1 else 1)
+        shake = int(math.sin(t * 40) * (1 + 3 * (line == 2)))
+        img = crown_image(4)
+        s.blit(img, img.get_rect(center=(int(x) + shake, int(y))))
+
+
+def draw_scene(s, region, picture, speaker, t, progress, hero, line=0, lt=0.0):
+    """The animated stage above the dialogue box."""
+    if picture == "shatter":
+        s.fill((10, 6, 22))
+        return draw_intro(s, t, line, lt, hero)
+    if picture == "summon":
+        return draw_summon(s, t, line, lt, hero)
+    scene_bg(s, region, t)
     for i in range(40):                            # drifting motes
         x, y = (i * 97 + t * (6 + i % 8)) % W, (i * 61 - t * (4 + i % 6)) % 240
         s.fill(SHARD_COLORS[i % 3], (int(x), int(y), 2, 2))
@@ -3320,16 +3557,51 @@ def draw_scene(s, region, picture, speaker, t, progress, hero):
         draw_crown(s, int(x), int(y), t, (0, 1, 2))
 
 
+def crown_pixels(gems=(True, True, True)):
+    """The Triune Crown as 21x12 pixel art: outlined gold with three sockets that hold the shards."""
+    key = ("crownpx", tuple(gems))
+    if key not in _sprites:
+        c = pygame.Surface((21, 12), pygame.SRCALPHA)
+        d = pygame.draw
+        o, g, hi, sh, void = (84, 52, 20), (232, 176, 52), (255, 238, 160), (168, 112, 34), (26, 14, 36)
+        d.polygon(c, o, [(0, 11), (0, 2), (5, 6), (10, 0), (15, 6), (20, 2), (20, 11)])
+        d.polygon(c, g, [(1, 10), (1, 4), (5, 8), (10, 2), (15, 8), (19, 4), (19, 10)])
+        d.line(c, o, (1, 8), (19, 8))
+        c.fill(sh, (1, 9, 19, 2))
+        for x, y, h in ((1, 4, 3), (10, 2, 2), (19, 4, 2)):            # light catching each point
+            c.fill(hi, (x, y, 1, h))
+        c.set_at((6, 7), hi)
+        c.set_at((14, 7), sh)
+        for i, x in enumerate((5, 10, 15)):
+            c.fill(void, (x - 1, 9, 3, 2))
+            if gems[i]:
+                c.fill(SHARD_COLORS[i], (x - 1, 9, 3, 2))
+                c.set_at((x - 1, 9), (255, 255, 255))
+            else:
+                c.set_at((x - 2, 9), o)
+                c.set_at((x + 2, 9), o)
+        _sprites[key] = c
+    return _sprites[key]
+
+
+def crown_image(scale, gems=(True, True, True)):
+    key = ("crownimg", scale, tuple(gems))
+    if key not in _sprites:
+        c = crown_pixels(gems)
+        _sprites[key] = pygame.transform.scale(c, (c.get_width() * scale, c.get_height() * scale))
+    return _sprites[key]
+
+
 def draw_crown(s, x, y, t, gems):
     glow = 3 + math.sin(t * 4) * 2
-    pts = [(x - 44, y + 22), (x - 50, y - 20), (x - 24, y), (x, y - 34), (x + 24, y), (x + 50, y - 20), (x + 44, y + 22)]
-    pygame.draw.polygon(s, (255, 240, 180), pts, int(6 + glow))
-    poly(s, (232, 176, 52), pts)
-    pygame.draw.line(s, (255, 232, 140), (x - 42, y + 14), (x + 42, y + 14), 3)
-    for i in gems:
-        draw_shard(s, x - 22 + i * 22, y + 4 - (6 if i == 1 else 0), i, True, 9)
-    for px, py in (pts[1], pts[3], pts[5]):
-        draw_twinkle(s, px, py - 4, int(3 + glow), (255, 245, 200))
+    img = crown_image(4, tuple(i in gems for i in range(3)))
+    r = img.get_rect(center=(x, y))
+    halo = pygame.Surface((r.w + 44, r.h + 44), pygame.SRCALPHA)
+    pygame.draw.ellipse(halo, (255, 240, 180, int(40 + glow * 6)), halo.get_rect())
+    s.blit(halo, (r.x - 22, r.y - 22))
+    s.blit(img, r)
+    for px in (r.x + 4, r.centerx, r.right - 4):
+        draw_twinkle(s, px, r.y + 2, int(3 + glow), (255, 245, 200))
 
 
 # ===================== BATTLE =====================
@@ -4246,7 +4518,7 @@ class Game:
     def go(self, state):
         self.state, self.sel, self.fade = state, None, 1.0
         if state == "ending":
-            self.end0 = self.t
+            self.end0, self.end_s0 = self.t, None
 
     def open_tab(self, tab):
         self.tab, self.node = tab, None
@@ -4286,7 +4558,7 @@ class Game:
         speaker, text = lines[self.line]
         self.typed_t += self.dt
         shown = int(self.typed_t * SCENE_SPEED)
-        draw_scene(ui.s, region, picture, speaker, self.t, self.line / max(1, len(lines) - 1), self.hero)
+        draw_scene(ui.s, region, picture, speaker, self.t, self.line / max(1, len(lines) - 1), self.hero, self.line, self.typed_t)
         ui.panel((8, 246, 624, 106), (24, 18, 40))
         ui.panel((18, 256, 88, 86), (44, 34, 66))
         draw_portrait(ui.s, pygame.Rect(20, 258, 84, 82), speaker, self.t, self.hero)
@@ -4299,7 +4571,7 @@ class Game:
         if done and int(self.t * 3) % 2:
             ui.text("Space or click >", (620, 340), (180, 170, 210), 15, "bottomright")
         click = ui.click
-        if ui.button((560, 8, 72, 18), "Skip [Esc]", size=15) or pygame.K_ESCAPE in keys:
+        if ui.button((560, 8, 72, 18), "Skip [Tab]", size=15) or pygame.K_TAB in keys:
             self.end_scene()
         elif click or keys & {pygame.K_SPACE, pygame.K_RETURN, pygame.K_KP_ENTER}:
             if not done:
@@ -4316,7 +4588,7 @@ class Game:
             c["wins"] = c.get("wins", 0) + 1
             if self.auto:
                 c["auto_wins"] = c.get("auto_wins", 0) + 1
-            if b.hp < b.st["life"] * 0.1 or b.undied:
+            if b.hp < b.st["life"] * 0.1:
                 c["close"] = c.get("close", 0) + 1
             if b.node == FINAL_NODE and b.fight_t < 10:
                 c["swift"] = 1
@@ -4496,6 +4768,18 @@ class Game:
             self.play_scene("intro")
             return
         self.admin = False
+        link = pygame.Rect(6, 337, 150, 16)
+        hot = link.collidepoint(ui.mouse)
+        pygame.draw.ellipse(ui.s, (150, 120, 70), (9, 341, 12, 10))              # a little shell until the real logo arrives
+        pygame.draw.ellipse(ui.s, (200, 170, 100), (9, 341, 12, 10), 1)
+        pygame.draw.line(ui.s, (200, 170, 100), (15, 341), (15, 350))
+        pygame.draw.line(ui.s, (200, 170, 100), (10, 346), (20, 346))
+        ui.text("Shellbound Studio", (26, 339), (255, 235, 170) if hot else (190, 180, 215), 14)
+        if hot:
+            pygame.draw.line(ui.s, (255, 235, 170), (26, 351), (128, 351))
+            if ui.click:
+                open_url("https://html-url-3af007.netlify.app/")
+                ui.click = False
         if not self.saved:
             if ui.button((250, 226, 140, 28), "Begin Quest [Enter]") or pygame.K_RETURN in keys:
                 self.hero = Hero()
@@ -4586,9 +4870,10 @@ class Game:
         if "ascension" in h.seen:                    # the Monarch has taken the shards
             ui.text("Crown taken", (630, 5), (170, 130, 200), anchor="topright")
         else:
-            ui.text(f"Crown {len(h.shards)}/3", (570, 5), (255, 220, 120), anchor="topright")
+            pending = self.celebrate if self.celebrate in h.shards else None      # still flying to its slot
+            ui.text(f"Crown {len(h.shards) - (pending is not None)}/3", (570, 5), (255, 220, 120), anchor="topright")
             for i in range(3):
-                draw_shard(ui.s, 586 + i * 18, 10, i, i in h.shards, 8)
+                draw_shard(ui.s, 586 + i * 18, 10, i, i in h.shards and i != pending, 8)
 
     def node_label(self, msg, x, y, color):
         w = self.ui.font(15).size(msg)[0] + 10
@@ -5428,79 +5713,158 @@ class Game:
             if f"shard{i}" not in self.hero.seen:
                 self.play_scene(f"shard{i}")
 
-    END_LEN = 7.0
+    END_LEN = 12.6           # seconds of the Monarch dissolving after the player moves on
 
-    def crown_scene(self, T):
-        """The crown cracks, shatters, and the Monarch comes apart."""
+    def crown_scene(self):
+        """Ending. 0-2s: the crown lifts and shatters as his beam fails (his middle turns to vapor); then "NO!";
+        on Space he swings, his arm turns to vapor (2s) and he slowly dissolves (10s)."""
         ui = self.ui
         s = ui.s
+        d = pygame.draw
+        T = self.t - self.end0
+        S = (self.t - self.end_s0) if self.end_s0 is not None else -1.0
         s.fill((16, 8, 34))
         for i in range(90):
             s.set_at(((i * 97) % W, int(i * 53 - self.t * (6 + i % 20)) % H), (200, 190, 240))
-        d, cx = pygame.draw, 400
-        big = pygame.transform.scale(boss_frame("end_monarch", monarch_image, self.t, .2, 0, 1, 0), (228, 186))
-        fade = max(0, min(1, (T - 3.4) / 2.8))
-        if fade < 1:
-            big = big.copy()
-            big.set_alpha(int(255 * (1 - fade)))
-            ox = random.randint(-2, 2) if 1.5 < T < 3.4 else 0
-            s.blit(big, big.get_rect(midbottom=(cx + ox, 236 + max(0, T - 3.4) * 14)))
-        for i in range(int(70 * fade)):               # he crumbles into drifting motes
-            x = cx + (i * 37) % 170 - 85
-            y = 230 - (i * 53 + T * 40 * (1 + i % 3)) % 190
-            s.fill((190 + i % 60, 150, 255), (int(x), int(y), 2, 2))
+        cx, base = 430, 300
+        hx, hy_ = 130, 300                                           # the hero's feet
+        shatter = 1.6
+        # --- triumph: golden light behind the hero once the crown breaks
+        if T > shatter:
+            glow = min(1.0, (T - shatter) / 1.0)
+            for i in range(16):
+                a = self.t * .25 + i * math.tau / 16
+                d.line(s, (255, 226, 130), (hx, hy_ - 44), (hx + math.cos(a) * 190 * glow, hy_ - 44 + math.sin(a) * 190 * glow), 1)
+            for rr, aa in ((74, 14), (54, 18), (34, 22)):
+                s.blit(soft_circle(rr, (255, 236, 160), int(aa * glow)), (hx - rr, hy_ - 44 - rr))
         hero = hero_sprite(self.hero.look, self.hero.gear, 3)
-        s.blit(hero, hero.get_rect(midbottom=(150, 270 + 0)))
-        cy = 58
-        if T < 2.6:                                   # the hovering crown cracks
-            k = T / 2.6
-            sh = int(math.sin(T * 40) * k * 2)
-            gold = (235, 195, 85)
-            for r in (36 + int(k * 8), 46 + int(k * 10)):
-                d.circle(s, (90, 60, 140), (cx, cy), r, 1)
-            body = [(cx - 34 + sh, cy), (cx - 34 + sh, cy - 22), (cx - 17 + sh, cy - 8), (cx + sh, cy - 26),
-                    (cx + 17 + sh, cy - 8), (cx + 34 + sh, cy - 22), (cx + 34 + sh, cy)]
-            d.polygon(s, gold, body)
-            d.rect(s, (200, 150, 60), (cx - 34 + sh, cy, 68, 12))
-            for i in range(3):
-                draw_shard(s, cx - 20 + i * 20 + sh, cy + 6, i, True, 6)
-            crack = [(cx + 1, cy - 26), (cx - 5, cy - 14), (cx + 3, cy - 4), (cx - 3, cy + 6), (cx + 2, cy + 12)]
-            n = max(2, int(len(crack) * k + 1))
-            d.lines(s, (255, 255, 255), False, crack[:n], 2)
-            if k > 0.6:
-                d.lines(s, (255, 255, 255), False, [(cx - 20, cy - 14), (cx - 12, cy - 4), (cx - 18, cy + 4)], 1)
+        s.blit(hero, hero.get_rect(midbottom=(hx, hy_)))
+        # --- the Monarch
+        swinging = S >= 0
+        charge = min(1.0, T / shatter) if not swinging else 0.0
+        arm_k = max(0.0, min(1.0, (S - 1.0) / 1.0)) if swinging else 0.0
+        body_k = max(0.0, min(1.0, (S - 2.0) / 10.0)) if swinging else 0.0
+        mouth = min(1.0, max(0.0, (S - .9) / .6)) if swinging else (1.0 if T > shatter + .2 else 0.0)
+        img = monarch_image(self.t, .2 + .8 * charge if not swinging else .1, 0, 3 if (T > shatter or swinging) else 1, 0, False,
+                            {"hands": not swinging, "crown": False, "mouth": mouth})
+        big = pygame.transform.scale(img, (228, 186))
+        shake = random.randint(-2, 2) if (T > shatter and not swinging) else 0
+        r = big.get_rect(midbottom=(cx + shake, base + math.sin(self.t * 1.4) * 3))
+        mid = (r.centerx, r.y + int(r.h * .72))
+        hole = 0.0 if T < shatter else min(1.0, (T - shatter) / .5)
+        if swinging:
+            hole = 1.0
+        for y in range(0, r.h, 3):                                   # strips let the body fade away in pieces
+            dist = abs(y + r.y - mid[1]) / r.h
+            alpha = 1.0
+            if hole:                                                 # his midsection is gone
+                alpha = min(alpha, max(0.0, (dist - .09 * hole) * 14))
+            if body_k:
+                alpha = min(alpha, max(0.0, (dist - body_k * 1.15) * 7))
+            if alpha > 0.02:
+                strip = big.subsurface((0, y, r.w, min(3, r.h - y))).copy()
+                strip.set_alpha(int(255 * alpha))
+                s.blit(strip, (r.x + int(math.sin(self.t * 9 + y * .3) * 2 * (body_k > 0)), r.y + y))
+        if swinging:
+            # right gauntlet floats beside him and fades with his body
+            fade = max(0.0, 1 - body_k * 3)
+            if fade > 0:
+                g = pygame.Surface((30, 36), pygame.SRCALPHA)
+                d.circle(g, (96, 58, 140), (15, 12), 11)
+                for dx in (-6, 0, 6):
+                    d.line(g, (226, 186, 82), (15 + dx, 20), (15 + dx, 34), 3)
+                g.set_alpha(int(255 * fade))
+                s.blit(g, (r.right - 20, r.y + 96))
+            # the swinging arm: wind-up (0-.8s), swing (.8-1.3s), then it turns to vapor
+            sh = (r.x + 28, r.y + 80)
+            wind = min(1.0, S / .8)
+            sw = max(0.0, min(1.0, (S - .8) / .5))
+            ang = math.radians(-100 - 40 * wind + (sw * 220))
+            seg, n = 10, 12
+            for j in range(n):
+                if j / n >= 1 - arm_k:
+                    if j % 2 == 0 or arm_k > .99:
+                        continue
+                px, py = sh[0] + math.cos(ang) * seg * (j + 1), sh[1] + math.sin(ang) * seg * (j + 1)
+                d.circle(s, (96, 58, 140), (int(px), int(py)), 12 - j // 3)
+                d.circle(s, (62, 36, 98), (int(px) + 2, int(py) + 2), 6 - j // 3)
+            if arm_k < 1:
+                fx, fy = sh[0] + math.cos(ang) * seg * (n + 1), sh[1] + math.sin(ang) * seg * (n + 1)
+                for dx in (-5, 0, 5):
+                    d.line(s, (226, 186, 82), (int(fx), int(fy)), (int(fx + math.cos(ang) * 14 + dx), int(fy + math.sin(ang) * 14 + dx)), 3)
+            if arm_k > 0:
+                draw_vapor(s, sh[0] + math.cos(ang) * seg * 6, sh[1] + math.sin(ang) * seg * 6, 70 * arm_k + 10, self.t, .8 * arm_k + .2, 40)
+        # --- failed charge: orb swells, sight line, then the middle of him turns to vapor
+        if not swinging:
+            if T < shatter + .3:
+                core = 4 + int(14 * charge)
+                d.circle(s, (190, 130, 255), mid, core, 2)
+                d.circle(s, (255, 230, 255), mid, max(1, core - 6))
+                if T < shatter:
+                    for i in range(14):
+                        a = self.t * 3 + i * math.tau / 14
+                        rr = 60 * (1 - (self.t * 1.6 + i * .21) % 1)
+                        s.fill((220, 170, 255), (int(mid[0] + math.cos(a) * rr), int(mid[1] + math.sin(a) * rr), 2, 2))
+                    if int(self.t * 14) % 2:
+                        d.line(s, (255, 60, 90), mid, (hx + 10, hy_ - 44), 1)
+            if hole:
+                draw_vapor(s, mid[0], mid[1], 34 + 24 * hole, self.t, .9 * hole, 60)
+        elif body_k > 0:
+            for hh in range(3):
+                draw_vapor(s, cx, mid[1] - body_k * 40, 40 + 60 * body_k, self.t + hh, min(1.0, .5 + body_k) * (1.0 - max(0, body_k - .8) * 3), 80)
+        # --- the crown: lifts, cracks, shatters, and the jewels fly to the hero
+        if T < shatter:
+            k = T / shatter
+            ccx, ccy = cx, 150 - int(80 * k)
+            sh_ = int(math.sin(T * 50) * k * 3)
+            img = crown_image(4)
+            s.blit(img, img.get_rect(center=(ccx + sh_, ccy)))
+            if k > .4:
+                crack = [(ccx + 1, ccy - 22), (ccx - 5, ccy - 11), (ccx + 3, ccy - 2), (ccx - 3, ccy + 8)]
+                d.lines(s, (255, 255, 255), False, crack[:max(2, int(len(crack) * k + 1))], 2)
         else:
-            dt = T - 2.6
-            for i in range(16):                       # gold shards of the crown fall away
-                a = i * 2.4 + 0.5
-                v = 40 + (i * 29) % 60
-                x, y = cx + math.cos(a) * v * dt, cy + math.sin(a) * v * dt * 0.6 + 120 * dt * dt
+            dt = T - shatter
+            ccx, ccy = cx, 70
+            for i in range(18):
+                a = i * 2.4 + .5
+                v = 50 + (i * 29) % 80
+                x, y = ccx + math.cos(a) * v * dt, ccy + math.sin(a) * v * dt * .6 + 140 * dt * dt
                 if y < H:
-                    r = dt * 6 + i
+                    rr = dt * 7 + i
                     d.polygon(s, (235, 195, 85) if i % 3 else (255, 235, 150),
-                              [(x + math.cos(r) * 5, y + math.sin(r) * 5), (x + math.cos(r + 2.2) * 4, y + math.sin(r + 2.2) * 4),
-                               (x + math.cos(r + 4) * 3, y + math.sin(r + 4) * 3)])
-            for i in range(3):                        # the three jewels break free, toward you and the sky
-                a = (-2.2, -1.57, -0.9)[i]
-                x, y = cx + math.cos(a) * 130 * dt * 0.7 + (i - 1) * 20, cy + math.sin(a) * 90 * dt + 30 * dt
-                if -20 < y < H:
-                    draw_shard(s, x, y, i, True, 10)
-        if 2.6 <= T < 3.2:                            # flash as it breaks
+                              [(x + math.cos(rr) * 6, y + math.sin(rr) * 6), (x + math.cos(rr + 2.2) * 5, y + math.sin(rr + 2.2) * 5),
+                               (x + math.cos(rr + 4) * 4, y + math.sin(rr + 4) * 4)])
+            for i in range(3):                                      # the jewels race to the hero and circle him
+                k = min(1.0, dt / 1.2)
+                a = self.t * 2.2 + i * math.tau / 3
+                tx, ty = hx + math.cos(a) * 42, hy_ - 52 + math.sin(a) * 14
+                x, y = ccx + (tx - ccx) * k, ccy + (ty - ccy) * k - math.sin(k * math.pi) * 40
+                draw_shard(s, x, y, i, True, 12)
+        if 1.6 <= T < 2.2:                                           # one white flash for it all
             fl = pygame.Surface((W, H))
             fl.fill((255, 255, 255))
-            fl.set_alpha(int(255 * (1 - (T - 2.6) / 0.6)))
+            fl.set_alpha(int(255 * (1 - (T - shatter) / .6)))
             s.blit(fl, (0, 0))
-        cap = ("Light splits the Hollow Crown." if T < 2.6 else "It shatters." if T < 4.0 else
-               "The Monarch, crownless, comes apart like old smoke.")
-        ui.text(cap, (320, 316), (255, 235, 180), 22, "center")
+        # --- "NO!"
+        if S < 0 and T > shatter + .6:
+            ui.panel((8, 276, 624, 76), (24, 18, 40))
+            ui.panel((18, 282, 64, 64), (44, 34, 66))
+            draw_portrait(ui.s, pygame.Rect(18, 282, 64, 64), "Hollow Monarch", self.t, self.hero)
+            ui.text("Hollow Monarch", (92, 284), SPEAKERS["Hollow Monarch"], 20)
+            ui.text("NO!"[:int((T - shatter - .6) * 12)], (92, 308), (255, 240, 250), 30)
+            if int(self.t * 3) % 2:
+                ui.text("Space or click >", (620, 340), (180, 170, 210), 15, "bottomright")
 
     def ending(self, keys):
         ui = self.ui
-        T = self.t - getattr(self, "end0", self.t - 99)
-        if T < self.END_LEN:
-            self.crown_scene(T)
-            if ui.click or keys & {pygame.K_SPACE, pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_ESCAPE}:
-                self.end0 = self.t - self.END_LEN
+        T = self.t - self.end0
+        if self.end_s0 is None or self.t - self.end_s0 < self.END_LEN:
+            self.crown_scene()
+            ui.text("Skip [Tab]", (632, 4), (170, 160, 200), 14, "topright")
+            if pygame.K_TAB in keys:
+                self.end_s0 = self.t - self.END_LEN
+            elif self.end_s0 is None and T > 2.4 and (ui.click or keys & {pygame.K_SPACE, pygame.K_RETURN, pygame.K_KP_ENTER}):
+                self.end_s0 = self.t
                 ui.click = False
             return
         ui.s.fill((18, 8, 38))
