@@ -80,6 +80,20 @@ def _foe(name, art, kind="grunt", **extra):
     return {**base, "name": name, "art": art, **extra}
 
 
+RED, DARK = (225, 50, 50), (140, 20, 35)
+DEATH_COLORS = {
+    "wolf": (RED, DARK), "boar": (RED, DARK), "scorpion": (RED, (110, 40, 30)), "hound": (RED, (255, 140, 40)),
+    "fox": (RED, DARK), "ogre": (RED, DARK), "yeti": (RED, (200, 220, 240)), "spider": ((170, 210, 60), (90, 120, 30)),
+    "slime": ((90, 220, 90), (40, 140, 60)), "shroom": ((190, 200, 110), (120, 90, 150)),
+    "treant": ((120, 80, 40), (80, 170, 70)), "shaman": ((90, 160, 255), (190, 230, 255)),
+    "cultist": ((90, 150, 255), (170, 120, 255)), "witch": ((110, 190, 255), (230, 245, 255)),
+    "seraph": ((150, 200, 255), (255, 240, 180)), "magma": ((255, 140, 40), (200, 50, 20)),
+    "imp": ((255, 120, 50), (90, 40, 40)), "golem": ((120, 110, 105), (255, 140, 40)),
+    "crystal": ((130, 235, 255), (230, 250, 255)), "wisp": ((200, 235, 255), (140, 190, 255)),
+    "beetle": ((120, 200, 215), (60, 100, 130)), "knight": ((130, 125, 150), (200, 190, 255)),
+}
+
+
 def _boss(name, art, hp, dmg, delay, xp, summons):
     return dict(name=name, art=art, hp=hp, dmg=dmg, delay=delay, xp=xp, ai="heavy", boss=summons)
 
@@ -133,17 +147,17 @@ BOSSES = {  # crown bosses with their own layered model and special attack (time
     "queen": dict(jewel=2, special="ICE SHIELD", charge=0.9, ward=5.0, wait=4.0, slam=1.0, delay=2.4, ice=0.09,
                   hits=(0, 0), pierce=False, banner=(28, 44, 82), minions={"snow": "poison", "wisp": "burn"},
                   note="ICE SHIELD blocks hits until broken. She still attacks.",
-                  intro="Hush. Winter is speaking.",
-                  phase2="Attend me! Our guest looks far too warm.",
+                  intro="Hush. The wind calls.",
+                  phase2="Forgive me for turning a cold shoulder.",
                   phase3="Enough thawing. FREEZE!",
-                  death="How... refreshing..."),
+                  death="My crystals... They're puddles."),
     "monarch": dict(jewel=3, special="OBLIVION BEAM", every=10.0, charge=2.8, slam=0.6, mult=2.8, delay=3.0,
                     hits=(1, 1), pierce=True, fx="beam", banner=(34, 20, 58), guards=14.0, nododge=True,
                     hole=dict(every=15.0, charge=0.8, ward=3.0),
                     note="BEAM ignores armor AND dodge (shield it). BLACK HOLE makes him immune. Calls guards.",
-                    intro="Three shards, hand-delivered. How thoughtful.",
-                    phase2="You've kept them so shiny. Now hand them over.",
-                    phase3="ENOUGH. I will unmake this whole sky!",
+                    intro="Bend to my will.",
+                    phase2="Surrender your mind!",
+                    phase3="ENOUGH. I will unravel your soul!",
                     death="Impossible... the crown... chose you."),
     "guard_thorn": dict(minor=True, special="SMASH", every=8.0, charge=1.8, slam=0.45, mult=1.8, delay=2.8,
                         hits=(1, 1), pierce=True, fx="roots", note="Poisons. SMASH ignores armor."),
@@ -155,14 +169,14 @@ BOSSES = {  # crown bosses with their own layered model and special attack (time
 }
 _WARDENS = {  # theme: (changes from the guard's pattern, intro, summon line, enraged line, last words)
     "thorn": (dict(every=7.0, mult=2.1, banner=(26, 46, 30), note="Poisons. SMASH ignores armor. Calls two squires."),
-              "None pass the green gate.", "Squires! Bring your thorns!", "I will bury you in brambles!",
-              "The garden... falls quiet..."),
+              "This realm is not for your kind.", "Squires! Bring your thorns!", "I will bury you!",
+              "The ground shall crumble."),
     "ember": (dict(every=7.5, hits=(4, 5), banner=(60, 28, 24), note="Burns. BREATH hits several times. Calls two squires."),
-              "Step up. The forge is hot.", "Squires! Stoke the fire!", "Burn brighter than me, if you can!",
-              "My flame... gutters..."),
+              "Your soul burns with determination.", "Squires! Leave only ashes.", "I was born of the sun. You can not win!",
+              "Night shall overtake the sky."),
     "frost": (dict(ward=4.5, wait=7.0, ice=0.09, banner=(28, 44, 82), note="Rimed. ICE SHIELD blocks hits until broken. Calls two squires."),
-              "Hold still. This will be cold.", "Squires! Close ranks!", "Winter does not yield!",
-              "At last... a thaw..."),
+              "Freeze. Your journey ends here.", "Squires! fortify this place.", "Winter is inevitable.",
+              "You are truly worthy of King's presence."),
 }
 for _theme, (_change, *_lines) in _WARDENS.items():
     BOSSES["warden_" + _theme] = {**BOSSES["guard_" + _theme], "minor": False, **_change,
@@ -351,7 +365,7 @@ REGIONS = [  # name, sky top, sky low, ground, ground far, story
     ("Verdant March", (55, 75, 135), (120, 180, 210), (70, 135, 75), (45, 90, 62), "The first shard sleeps beneath the Thorn Lord's roots."),
     ("Ember Wastes", (80, 35, 60), (225, 120, 80), (150, 90, 60), (100, 55, 50), "Ash falls where the Tyrant hoards the second shard."),
     ("Frostveil", (35, 45, 95), (150, 185, 225), (200, 215, 230), (140, 165, 200), "The Queen keeps the last shard frozen to her brow."),
-    ("Ascension", (20, 8, 45), (130, 90, 170), (110, 90, 150), (60, 45, 100), "The crown is whole. A final throne waits above the sky."),
+    ("Ascended Plane", (20, 8, 45), (130, 90, 170), (110, 90, 150), (60, 45, 100), "The crown is whole. A final throne waits above the sky."),
 ]
 # id: name, region, map position, enemy power multiplier, item level, required node, waves
 NODES = [
@@ -419,89 +433,96 @@ LOOK_OPTIONS = {  # label: list of (name, colour); first six fill the left colum
                  ("Purple", (190, 90, 255)), ("Gold", (255, 205, 55)), ("Pink", (255, 115, 190)), ("Cyan", (70, 235, 235)),
                  ("Orange", (255, 140, 40)), ("White", (240, 245, 255)), ("Rainbow", RAINBOW)],
 }
+def place_text(n, hero=None):
+    text = PLACES[n]
+    if n == 15 and hero is not None and hero.look.get("Hat", 0):      # easter egg: a hat is on the line
+        text = text.replace("your gear", "your hat")
+    return text
+
+
 INTRO = ["Train in the yard!"]
-ENDING = ["The Hollow Monarch falls.", "His grip on the shards is broken.", "Below, the wild things grow gentle again.",
+ENDING = ["The Hollow Monarch vaporizes.", "His cruel reign concludes.", "Earth grows calm.",
           "The Triune Crown is yours.", "", "THE END  -  thanks for playing"]
 SCENE_SPEED = 48                  # cutscene letters per second
 SPEAKERS = {"Narrator": (255, 225, 140), "You": (150, 220, 255), "Hollow Monarch": (205, 150, 255),
             "Thorn Lord": (130, 220, 120), "Ember Tyrant": (255, 140, 90), "Frost Queen": (170, 220, 255)}
 CUTSCENES = {  # id: (backdrop region, centre picture, [(speaker, line), ...])
     "intro": (3, "shatter", [
-        ("Narrator", "The Hollow Monarch rose above the earth, to a realm no mortal could follow him into."),
-        ("Hollow Monarch", "A crown is a ladder. I have climbed it. Why leave it lying about for someone else?"),
-        ("Narrator", "So he shattered the Triune Crown and scattered its three shards across the world."),
-        ("Narrator", "Their arcane power took root. Where each shard fell, a guardian grew around it."),
-        ("Narrator", "Nearby beasts and folk turned wicked in its glow. No road has been safe since."),
-        ("You", "Then somebody had better go and pick up the pieces. With my fists, apparently.")]),
+        ("Narrator", "Once, there was a time before chaos. The Hollow Monarch ruled a dimension above the clouds, where no mortal had been."),
+        ("Hollow Monarch", "Too much peace distills my existence. I find no enjoyment in this state."),
+        ("Narrator", "In his anger the deity shattered his Triune Crown, the three components fractured and fell to earth."),
+        ("Narrator", "Their power took root in the land. Where each shard fell a great power followed."),
+        ("Narrator", "Any lifeform that came in touch with the shards power fell into a trance of rage."),
+        ("Narrator", "But there was one who was seemingly unphased.")]),
     "shard0": (0, "shard", [
-        ("Thorn Lord", "I was only a seed... until that green light fell beside me."),
-        ("Narrator", "The Verdant Shard comes free. Around you, snarling creatures blink as if waking."),
-        ("You", "One piece. It hums, like it is calling for the others."),
-        ("Hollow Monarch", "Someone is gathering my litter. How industrious."),
-        ("Narrator", "Past the ridge, ash is falling. The second shard burns out there.")]),
+        ("Thorn Lord", "My leaves... I'm returning to the dirt."),
+        ("Narrator", "You break The Verdant Shard free. Around you snarling creatures blink, as if waking."),
+        ("You", "A faint hum comes from the shard. I'm walking without even trying to move my feet!"),
+        ("Hollow Monarch", "Amusing. A mortal that can wield a fraction of my power."),
+        ("Narrator", "Over the green horizon, ash is falling. The heat distorts the sky above it.")]),
     "shard1": (1, "shard", [
-        ("Ember Tyrant", "Without that spark... I'm just... a warm rock..."),
-        ("Narrator", "The Ember Shard leaps to its sister, and the two refuse to be parted."),
-        ("Hollow Monarch", "Two now? Keep them warm for me, little mortal."),
-        ("You", "Come and get them. Actually, don't. I'm still training."),
-        ("Narrator", "Beyond the stone wall lies Frostveil, where the last shard sleeps in winter.")]),
+        ("Ember Tyrant", "My shard! I feel... cold..."),
+        ("Narrator", "The Ember Shard jumps towards its counterpart. The two encircle each other."),
+        ("Hollow Monarch", "Throughout ascension and earth, he alone might be the honored one."),
+        ("You", "I hear a whisper from the north. I feel like I can see with my eyes shut."),
+        ("Narrator", "Over the stone wall lies Frostveil, where the last shard calls out to you.")]),
     "shard2": (2, "crown", [
-        ("Frost Queen", "So quiet without its song... Take it. I had forgotten what warmth was."),
-        ("Narrator", "Three shards turn, touch and fuse. The Triune Crown is whole once more."),
-        ("Narrator", "Light pours from it, and the ground falls away. You are rising."),
-        ("You", "Higher than any bird. I really hope this thing can steer.")]),
+        ("Frost Queen", "My crown. What is this feeling. I'm... Melting..."),
+        ("Narrator", "The Shards reunite. They spin, faster, and faster still."),
+        ("Narrator", "A bright flash of light. You shoot into the sky above."),
+        ("You", "Woah! I hope you guys know what you're doing.")]),
     "ascension": (3, "summon", [
-        ("Narrator", "You reach the higher realm, where stars drift like snow and stone floats free."),
-        ("Hollow Monarch", "At last. My crown comes home, carried by the help."),
-        ("Narrator", "He raises a hand. The crown strains toward him, and you hold on tight."),
-        ("You", "You threw it away. Finders keepers."),
-        ("Hollow Monarch", "Wardens! Remind our guest whose sky this is.")]),
+        ("Narrator", "You have ascended to a higher plane of existence."),
+        ("Hollow Monarch", "I'm impressed. You've managed to experience my realm without collapsing beneath the weight of its perception."),
+        ("Narrator", "He draws a finger. The Shards zip toward his crown. You reach out for them as well."),
+        ("You", "I'll stop you!"),
+        ("Hollow Monarch", "Wardens! Remind our guest whose domain this is.")]),
 }
 PLACES = [  # one entry per map location, shown in its panel and as a battle begins
-    "Straw dummies and one patient fence. Even heroes start somewhere. The slimes insist on helping.",
-    "The old gate to the March. Moss swallowed its welcome long ago, and now the garden bites.",
-    "The wolves were shy once. Since the green light fell, they hunt in broad daylight.",
-    "The water glows faintly at night. Whatever the frogs knew, they left in a hurry.",
-    "An ogre has declared this bridge his own. The toll is steep and mostly clubbing.",
-    "Brambles coil into a seat. Something grown around the Verdant Shard is waiting in it.",
-    "A narrow cut between black cliffs. The air tastes of cinders, and the cinders move.",
-    "Bells still ring here, though the faithful now pray to the red glow in the east.",
-    "Molten slag oozes down the cliff in slow, glowing ropes. The imps race it for fun, and cheat.",
-    "Stepping stones cross a river of fire. Look before you hop, and hop quickly.",
-    "Abandoned smelters still belch smoke. Something inside keeps feeding them embers.",
-    "Two black pillars mark the Tyrant's door. Neither was built to let visitors leave.",
-    "Hammers ring in the heat. The Tyrant forges nothing now but his own temper.",
-    "Lanterns mark the only safe path through the snow. Something keeps putting them out.",
-    "The lake is clear to the bottom. Try not to meet whatever looks back up.",
-    "The wind howls here, and so does everything it blows past.",
-    "A hollow where icicles hang like a thousand teeth. Whisper, and they shiver. So do you.",
+    "A journey of a thousand miles starts with a single step. And three slimes.",
+    "A once treasured welcome swallowed by moss. It now serves as a warning.",
+    "The wolves used to hide in the forest. They're a lot less shy under the green light.",
+    "Waters fit for a family of ogres. Did that tree just blink?!",
+    "An ogre finds shelter here. He isn't much of the riddle type.",
+    "The green light of the Verdant Shard shines through the vines. They slither like snakes as you approach.",
+    "A narrow cut between black cliffs. Soot and cinder fills the air.",
+    "The chimney smokes throughout the day. The pews replaced by hardened rock.",
+    "Molten lava drips over the edge. Creatures emerge from the bubbling glow.",
+    "Igneous stones form a dangerous path. Look before you hop, and hop quick.",
+    "The large smelters run independent of an operator, though their compartments are quite lively.",
+    "Two volcanic monoliths mark the Tyrant's abode. Neither allow visitors to leave.",
+    "Rocks rattle along the barren ground as the Tyrant emerges from the heat. Red light illuminates the cracks beneath your feet.",
+    "The only known path is marked by lantern light. Something keeps snuffing them out.",
+    "The lake is crystal clear. Literally.",
+    "The wind washes over the mountaintop. Hold on to your gear.",
+    "The cave entrance is riddled with frozen daggers. Keep an eye overhead.",
     "A keep sealed in frost. Its guards swore to protect the Queen long before they froze.",
-    "Winter holds court around the last shard. Bow, or bring a very warm coat.",
-    "Stones float up through the stars like a staircase nobody finished. A warden waits on every landing.",
-    "Above the clouds, above the sky. The Hollow Monarch has been expecting his crown.",
+    "Ice reaches from the earth for the frozen shard. Skate away, or bring a nice coat.",
+    "A solid vapor lines the way up to the palace. Nothing but emptiness exists below.",
+    "Higher than any mortal has ever reached the Hollow Monarch sits on his throne, awaiting his begotten shards.",
 ]
 LORE = {  # one line per enemy, shown when you hover it
-    "slime": "Harmless puddle until the shard-light taught it ambition.", "shroom": "Sneezes first, asks questions never.",
-    "wolf": "A good dog gone bad in green moonlight.", "spider": "Knits at night. You are the pattern.",
-    "boar": "Charges at anything, including its own reflection.", "shaman": "Brews tea the whole bog regrets.",
-    "ogre": "Thinks the crown shard is a very shiny lunch.", "treant": "Stood quietly for 300 years. Done with that.",
-    "thornlord": "A seed that drank the Verdant Shard and never stopped growing.",
-    "magma": "Hot-headed, hot-bodied, hot everything.", "imp": "Laughs at its own pranks, then at yours.",
-    "scorpion": "Its tail has a grudge of its own.", "hound": "Fetches embers. Does not give them back.",
-    "cultist": "Heard the shard whisper and took notes.", "golem": "Slow to anger, slower to calm down.",
-    "tyrant": "A mountain's bad mood, woken by the Ember Shard.",
-    "crystal": "A sliver of ice that dreams of being the real shard.", "snow": "Soft fur, sharp teeth, no manners.",
-    "wisp": "A lantern for travellers who wish to stay lost.", "beetle": "Wears the winter like armour.",
-    "witch": "Her curses come with a free chill.", "yeti": "Very large, very cold, very misunderstood. Mostly large.",
-    "queen": "Frost gathered around the last shard and learned to rule.",
-    "knight": "An empty suit sworn to an empty king.", "seraph": "Once sang to the stars. Now sings for him.",
-    "monarch": "He broke the crown so no one could follow. Someone did.",
-    "guard_thorn": "The Monarch's memory of the green shard, in armour.",
-    "guard_ember": "Forged to guard a flame that is no longer his.", "guard_frost": "Cold enough to stand watch forever.",
-    "warden_thorn": "Keeper of the first gate of the sky.", "warden_ember": "Keeper of the second gate. Runs warm.",
-    "warden_frost": "Keeper of the last gate before the throne.",
-    "squire_thorn": "Small sword, big thorns.", "squire_ember": "Still learning not to set himself alight.",
-    "squire_frost": "Polishes icicles when nobody is looking.",
+    "slime": "Harmless puddles before the green light.", "shroom": "Still delicious on pizza.",
+    "wolf": "Not a nice doggy.", "spider": "Knits in their free time.",
+    "boar": "Has a meerkat companion.", "shaman": "Makes a fantastic cup of tea.",
+    "ogre": "Has tried to eat the shard.", "treant": "Despises squirrels.",
+    "thornlord": "Once a small sapling near the Verdant Shards area of impact.",
+    "magma": "A hot-headed glop from a geyser.", "imp": "Plays with unassuming victims near the lava.",
+    "scorpion": "Their tails are sharper than they look.", "hound": "Doesn't respond to stop, drop, or roll.",
+    "cultist": "One look at the shard and they spoke in tongues.", "golem": "Indistinguishable from a boulder.",
+    "tyrant": "A volcano on legs fueled by the Ember Shard. Not a fan of non-smoking establishments.",
+    "crystal": "Unbelievably jealous.", "snow": "A sly and cunning animal. jk it's a normal fox.",
+    "wisp": "Are you familiar with icy-hot?", "beetle": "Harder than a basalt golem.",
+    "witch": "Their presence brings a chill to your spine. Their arcane energy is far beyond human comprehension.", "yeti": "A group favorite for drinks.",
+    "queen": "The see-through personification of cold brought to life by the Arctic Shard.",
+    "knight": "An ascended soul inhabiting impenetrable armor.", "seraph": "Once a soul at rest now bringing life to the ascended.",
+    "monarch": "The King of the Ascended Realm. Surprisingly easy to piss off for a cosmic deity.",
+    "guard_thorn": "A thorn picked from the Warden's side.",
+    "guard_ember": "Ash from the Warden's back.", "guard_frost": "A shattered piece of the Warden.",
+    "warden_thorn": "Formed from the essence of nature itself.", "warden_ember": "Forged by the concept of heat.",
+    "warden_frost": "Crystalized from the absence of heat.",
+    "squire_thorn": "Formed from the essence of nature itself.", "squire_ember": "Forged by the concept of heat.",
+    "squire_frost": "Crystalized from the absence of heat.",
 }
 ACHIEVEMENTS = [  # id, name, description, stat, goal, reward (points = attribute, skill = skill points, scrap = forge bar)
     ("first_win", "First Steps", "Win a battle.", "wins", 1, ("points", 2)),
@@ -524,11 +545,11 @@ ACHIEVEMENTS = [  # id, name, description, stat, goal, reward (points = attribut
     ("swift", "Swift Justice", "With every other achievement earned, beat the Hollow Monarch in under 10 seconds of fighting.",
      "swift", 1, ("gear", 1)),      # secret: only appears once the others are done
 ]
-ACH_HINTS = {"first_win": "A beginning.", "kills100": "Quantity has a quality all its own.", "kills1000": "Keep going.",
+ACH_HINTS = {"first_win": "Get things going.", "kills100": "Keep it one hundred.", "kills1000": "A lot of blood.",
              "lvl10": "Grow.", "lvl25": "Grow more.", "skills10": "Study.", "shard1": "Something shiny waits.",
              "crown": "Three of a kind.", "trail": "Keep walking.", "ending": "Every tale ends.", "epic": "Luck of the draw.",
-             "royal": "Better luck.", "recycler": "Waste not.", "forge10": "Hammer time.", "deaths": "Pride falls.",
-             "close": "Barely.", "auto": "Let it run.", "swift": "Make quick work of the Monarch."}
+             "royal": "Better luck.", "recycler": "Waste not.", "forge10": "Hammer time.", "deaths": "Everyone dies every once in a while.",
+             "close": "Edge death.", "auto": "Let it run.", "swift": "Make quick work of the Monarch."}
 REWARD_NAMES = {"points": "attribute point", "skill": "skill point", "scrap": "scrap"}
 
 
@@ -547,19 +568,19 @@ def reward_text(reward):
 
 REMATCH = {  # greeting once a boss has already lost its jewel to you
     "thornlord": "You again? There's nothing left up here to prune!",
-    "tyrant": "No spark, but plenty of temper. Round two!",
+    "tyrant": "I'm still hot as ever. Round two!",
     "queen": "Back so soon? I was just enjoying the quiet.",
-    "monarch": "Crownless, yet still your better. Come.",
+    "monarch": "You can never relinquish my form!",
 }
 FLAVOR = {  # a line on Epic and better items
     "weapon": ["It hums when a shard is near.", "Pointy end toward the problem."],
     "shield": ["Has opinions about being hit.", "Dented once. Never again."],
-    "chest": ["Tailored for dramatic entrances.", "Smells faintly of victory."],
-    "gloves": ["High-five at your own risk.", "Quick hands, quicker regrets."],
+    "chest": ["Tailored for dramatic entrances.", "Test my chin."],
+    "gloves": ["High-five at your own risk.", "Huss huss."],
     "ring": ["Fits whichever finger it likes.", "A small circle of good luck."],
     "amulet": ["Warm, like someone just wore it.", "It blinks when you aren't looking."],
     "relic": ["Nobody remembers what it was for.", "Older than the Monarch's grudge."],
-    "orb": ["A very small sky lives inside.", "Please do not shake."],
+    "orb": ["Contains a spirit.", "Please do not shake."],
 }
 
 # ===================== PIXEL ART =====================
@@ -597,7 +618,11 @@ def outline(s, flash=False):
     return out
 
 
-def draw_model(art):
+def dim(c, f):
+    return tuple(max(0, min(255, int(v * f))) for v in c[:3])
+
+
+def draw_model(art, atk=False):
     """One small procedural pixel model per enemy, facing left. Swap for sprite sheets here."""
     boss = art in ("thornlord", "tyrant", "queen", "monarch")
     s = pygame.Surface((42, 38) if boss else (24, 20), pygame.SRCALPHA)
@@ -627,10 +652,28 @@ def draw_model(art):
         a, b, eye = {"wolf": ((150, 155, 170), (90, 94, 115), (230, 70, 70)),
                      "hound": ((150, 60, 50), (85, 32, 38), (255, 220, 60)),
                      "fox": ((228, 238, 248), (140, 170, 210), (60, 130, 255))}[art]
-        E(a, 6, 7, 14, 8); P(a, (1, 9), (5, 5), (10, 6), (10, 12), (4, 12)); P(b, (4, 6), (5, 1), (7, 5)); P(a, (7, 6), (10, 1), (11, 7))
-        for x in (7, 10, 15, 18): R(b if x in (10, 18) else a, x, 13, 2, 6)
-        R(eye, 5, 7, 2, 1); R(black, 1, 9, 2, 2); R(white, 3, 12, 1, 2); L(b, (8, 14), (18, 14))
-        if art == "wolf": P(b, (18, 9), (23, 6), (21, 12))
+        hi, belly = dim(a, 1.25), dim(a, 1.35)
+        if art == "wolf":
+            P(b, (18, 9), (23, 4), (23, 8), (21, 13)); L(a, (19, 9), (22, 5))                    # bushy tail
+        P(b, (8, 7), (10, 3), (12, 7), (14, 3), (16, 7), (18, 4), (19, 9))                    # raised back fur
+        E(a, 6, 6, 15, 9); E(b, 16, 8, 6, 7); E(belly, 8, 12, 9, 3)                            # torso, haunch, belly
+        L(hi, (9, 7), (15, 6)); L(b, (15, 9), (19, 12)); L(b, (17, 8), (19, 10))                 # back light, fur lines
+        P(b, (5, 6), (9, 5), (10, 11), (6, 12)); P(a, (4, 7), (9, 6), (9, 11), (5, 12))            # neck ruff and head
+        P(a, (0, 9), (4, 7), (7, 9), (6, 11), (1, 11)); R(hi, 3, 8, 3, 1)                       # muzzle
+        R(black, 0, 9, 2, 2); R(b, 4, 7, 3, 1)                                                  # nose, brow
+        for x, c in ((5, b), (8, a)):
+            P(c, (x, 6), (x + 1, 1), (x + 4 - (x > 6), 5)); R((205, 125, 140), x + 1, 3, 1, 2)    # ears
+        R(eye, 5, 8, 2, 1)
+        if atk:
+            R((255, 235, 235), 5, 8, 2, 1)
+            P((150, 28, 45), (1, 11), (7, 10), (7, 12), (2, 15))                                 # open mouth
+            P(b, (1, 14), (7, 12), (6, 16), (2, 16)); R((232, 104, 116), 3, 13, 3, 1)             # lower jaw, tongue
+            for x, y in ((2, 11), (5, 10), (2, 14), (5, 13)):
+                R(white, x, y, 1, 2)                                                            # fangs
+        else:
+            P(b, (1, 11), (7, 11), (6, 13), (2, 13)); R(white, 2, 11, 1, 2); R(white, 5, 11, 1, 2)
+        for x, c in ((7, a), (10, b), (16, a), (19, b)):
+            R(c, x, 14, 2, 5); R(dim(c, .8), x, 17, 2, 1); R(white if c is a else hi, x, 18, 2, 1)  # legs and paws
         if art == "hound":
             for x in (9, 12, 15): P((255, 150, 40), (x, 8), (x + 2, 2), (x + 4, 8)); R((255, 230, 90), x + 2, 5, 1, 3)
             P((255, 150, 40), (19, 10), (23, 3), (22, 11))
@@ -777,13 +820,21 @@ def draw_model(art):
         for x, c in ((16, SHARD_COLORS[0]), (20, SHARD_COLORS[1]), (24, SHARD_COLORS[2])): R(c, x, 4, 2, 2)
         L(a, (13, 18), (5, 24), 3); L(a, (29, 18), (36, 23), 3); L(white, (37, 34), (37, 5), 2); R(gold, 34, 27, 7, 2)
         for x, y in ((3, 8), (38, 2), (6, 17)): R(glow, x, y, 2, 2)
+    if atk and not boss and art not in ("wolf", "hound", "fox"):
+        if art in ("slime", "magma", "shroom"):                                                 # squash before the hit
+            w, h = s.get_size()
+            q = pygame.transform.scale(s, (w, int(h * .76)))
+            s = pygame.Surface((w, h), pygame.SRCALPHA)
+            s.blit(q, (0, h - q.get_height()))
+        else:                                                                                   # lean into the strike
+            s = pygame.transform.rotate(s, 9)
     return s
 
 
-def enemy_sprite(kind, scale, flash=False):
-    key = ("enemy", kind, round(scale, 2), flash)
+def enemy_sprite(kind, scale, flash=False, atk=False):
+    key = ("enemy", kind, round(scale, 2), flash, atk)
     if key not in _cache:
-        s = outline(draw_model(ENEMIES[kind]["art"]), flash)
+        s = outline(draw_model(ENEMIES[kind]["art"], atk), flash)
         _cache[key] = pygame.transform.scale(s, (int(s.get_width() * scale), int(s.get_height() * scale)))
     return _cache[key]
 
@@ -1146,6 +1197,16 @@ def backdrop(region):
         if region == 3:                           # Ascension: open galaxy and floating rock
             galaxy(s, s.get_rect(), 5, [(96, 62, 24, (150, 110, 200), True), (600, 40, 12, (210, 130, 110), False),
                                         (300, 22, 5, (120, 180, 210), False)])
+            rg = random.Random(31)                    # big overlapping low-alpha circles, some with a faint rim
+            tones = [(150, 70, 210), (70, 110, 220), (220, 90, 150), (60, 170, 190)]
+            for n in range(18):
+                r, tone = rg.randrange(18, 64), rg.choice(tones)
+                x, y = rg.randrange(-10, W + 10), rg.randrange(0, 150)
+                s.blit(soft_circle(r, tone, rg.randrange(14, 30)), (x - r, y - r))
+                if n % 3 == 0:
+                    ring = pygame.Surface((r * 2, r * 2), pygame.SRCALPHA)
+                    pygame.draw.circle(ring, (*tone, 52), (r, r), r, 1)
+                    s.blit(ring, (x - r, y - r))
             for x, y, w in ((232, 120, 22), (40, 132, 15), (610, 130, 18), (330, 168, 12), (180, 74, 9)):
                 platform(s, x, y, w)
             platform(s, 484, 130, 150)
@@ -1167,26 +1228,79 @@ def backdrop(region):
             c = shade(low, 35 if region != 1 else -45)
             for dx, dy, w in ((0, 0, 46), (10, -5, 24), (24, -2, 30)):
                 pygame.draw.ellipse(s, c, (x + dx, y + dy, w, 10))
+        front = pygame.Surface(VIEW.size, pygame.SRCALPHA) if region == 1 else None      # the near ridge, redrawn over geysers
         for layer, (base, tint) in enumerate(((74, 40), (86, 5))):
             for x in range(-70 + layer * 35, W, 88):
                 h = rng.randrange(22, 55 - layer * 18)
                 c = shade(far, tint)
-                pygame.draw.polygon(s, c, [(x, base + 8), (x + 62, base - h), (x + 138, base + 8)])
-                pygame.draw.polygon(s, shade(c, 16), [(x + 62, base - h), (x + 40, base - h // 3), (x + 58, base - h // 2)])
-                if region == 2:
-                    pygame.draw.polygon(s, (240, 245, 255), [(x + 50, base - h + h // 5), (x + 62, base - h), (x + 76, base - h + h // 5)])
-                if region == 1 and layer == 0 and x % 3 == 0:
-                    pygame.draw.line(s, (255, 150, 50), (x + 62, base - h), (x + 55, base - h // 2), 3)
+                if region == 0:                   # far hills sit in a blue haze so the trees read as a separate colour
+                    k = .42 - .14 * layer
+                    c = tuple(int(c[i] + ((120, 150, 190)[i] - c[i]) * k) for i in range(3))
+                outs = [s] + ([front] if front is not None and layer == 1 else [])
+                ax = x + 62
+                for o in outs:
+                    pygame.draw.polygon(o, c, [(x, base + 8), (ax, base - h), (x + 138, base + 8)])
+                    pygame.draw.polygon(o, shade(c, 16), [(ax, base - h), (x + 40, base - h // 3), (x + 58, base - h // 2)])
+                    if region == 2:               # rock face, ridge lines and a jagged snow cap
+                        d = max(6, h * 2 // 5)
+                        pygame.draw.polygon(o, shade(c, -20), [(ax, base - h), (x + 138, base + 8), (x + 100, base + 8)])
+                        for ex, ey in ((ax + d // 2, base - h + d), (ax + d, base - h + d + 3)):
+                            pygame.draw.line(o, shade(c, -30), (ex, ey), (ex + 22, base + 6))
+                        cap = [(ax - d * 1.15, base - h + d), (ax - d * .7, base - h + d * .6), (ax - d * .35, base - h + d * .92),
+                               (ax, base - h + d * .55), (ax + d * .4, base - h + d), (ax + d * .75, base - h + d * .62),
+                               (ax + d * 1.2, base - h + d), (ax, base - h)]
+                        pygame.draw.polygon(o, (244, 248, 255), cap)
+                        pygame.draw.polygon(o, (196, 214, 240), [(ax, base - h), (ax + d * 1.2, base - h + d), (ax + d * .75, base - h + d * .62),
+                                                                 (ax + d * .4, base - h + d), (ax, base - h + d * .55)])
+                        pygame.draw.line(o, (255, 255, 255), (ax - 1, base - h + 1), (ax - d * .8, base - h + d - 1))
+                    if region == 1:               # lava running down every peak, glowing at the crater
+                        for sgn, drop in ((-1, .9), (1, .6)):          # a flow down each flank
+                            pts = [(ax + sgn * (76 * f * .78 + (1.5 if i % 2 else -1)), base - h + h * f * .95)
+                                   for i, f in enumerate((.08, .3, .52, drop))]
+                            pygame.draw.lines(o, (200, 60, 30), False, pts, 4)
+                            pygame.draw.lines(o, (255, 140, 45), False, pts, 2)
+                            pygame.draw.lines(o, (255, 225, 120), False, pts, 1)
+                        pygame.draw.ellipse(o, (255, 190, 80), (ax - 4, base - h - 1, 9, 4))
+                        pygame.draw.ellipse(o, (255, 240, 170), (ax - 2, base - h, 5, 2))
+        if front is not None:
+            front.set_clip(pygame.Rect(0, 0, W, 88))
+            _cache["front", 1] = front
         for y in range(88, 200):
             t = ((y - 88) // 8) * 8 / 112
             pygame.draw.line(s, [int(far[i] + (ground[i] - far[i]) * min(1, t * 1.5)) for i in range(3)], (0, y), (W, y))
+        if region == 1:                           # lava pools on the far ground
+            pools = []
+            for _ in range(11):
+                x, y, w = rng.randrange(10, W - 10), rng.randrange(90, 108), rng.randrange(18, 44)
+                if 330 < x < 640 and y > 96:
+                    y = 92
+                pygame.draw.ellipse(s, (110, 28, 30), (x - w // 2 - 2, y - 1, w + 4, 8))
+                pygame.draw.ellipse(s, (255, 105, 35), (x - w // 2, y, w, 5))
+                pygame.draw.ellipse(s, (255, 190, 70), (x - w // 4, y + 1, w // 2, 3))
+                pools.append((x, y, w))
+            _cache["pools"] = pools
+        if region == 2:                           # snow drifts
+            for _ in range(15):
+                x, y, w = rng.randrange(0, W), rng.randrange(90, 110), rng.randrange(30, 74)
+                pygame.draw.ellipse(s, (180, 200, 228), (x - w // 2, y + 2, w, 9))
+                pygame.draw.ellipse(s, (236, 243, 253), (x - w // 2, y, w, 8))
         for x in range(4, W, 13):                 # tree line / rocks on the horizon
             y = 90 + rng.randrange(-2, 4)
             if region in (0, 2):
-                pine(s, x, y, rng.randrange(9, 19), (38, 85, 55) if region == 0 else (95, 125, 165))
+                hh = rng.randrange(9, 19)
+                pine(s, x, y, hh, (20, 58, 46) if region == 0 else (95, 125, 165))
+                if region == 2:
+                    pygame.draw.polygon(s, (240, 246, 255), [(x - 3, y - hh + 5), (x, y - hh), (x + 3, y - hh + 5)])
+                    pygame.draw.line(s, (240, 246, 255), (x - 5, y - hh // 3), (x - 2, y - hh // 3 - 1))
             else:
                 h = rng.randrange(4, 13)
                 pygame.draw.polygon(s, shade(far, -18), [(x - 7, y + 2), (x, y - h), (x + 7, y + 2)])
+        if region == 0:                           # something is watching from the undergrowth
+            for x, y in LURKERS:
+                pygame.draw.ellipse(s, (18, 42, 38), (x - 4, y - 2, 11, 6))
+                pygame.draw.ellipse(s, (18, 42, 38), (x - 4, y - 5, 8, 5))
+                for ex in (x - 4, x + 2):
+                    pygame.draw.polygon(s, (18, 42, 38), [(ex, y - 4), (ex + 1, y - 8), (ex + 2, y - 4)])
         for _ in range(380):
             x, y = rng.randrange(W), rng.randrange(96, 200)
             pygame.draw.line(s, shade(ground, rng.choice((25, -18))), (x, y), (x + (y % 3 == 0), y - 1 - (y - 96) // 45))
@@ -1194,6 +1308,15 @@ def backdrop(region):
             x, y = rng.randrange(W), rng.randrange(100, 196)
             c = rng.choice([(240, 220, 110), (230, 130, 150)]) if region == 0 else shade(ground, -40)
             pygame.draw.rect(s, c, (x, y, 3, 2))
+        if region == 2:                           # footprints wander out of the pines... and stop for a moment
+            pts = spline([(14, 98), (60, 104), (110, 100), (160, 108), (206, 104), (236, 111)], 7.0)
+            for i, p in enumerate(pts):
+                side = 2 if i % 2 else -2
+                pygame.draw.rect(s, (150, 172, 205), (int(p.x), int(p.y) + side, 3, 2))
+                pygame.draw.rect(s, (200, 216, 238), (int(p.x), int(p.y) + side - 1, 3, 1))
+            ex, ey = int(pts[-1].x) + 8, int(pts[-1].y) + 3
+            pygame.draw.rect(s, (236, 214, 84), (ex, ey, 4, 2))
+            pygame.draw.rect(s, (210, 184, 60), (ex + 1, ey + 2, 2, 1))
         for rect in ((340, 96, 288, 70), (44, 170, 176, 28)):      # battle platforms
             r = pygame.Rect(rect)
             pygame.draw.ellipse(s, shade(ground, -50), r.move(0, 4))
@@ -1203,8 +1326,42 @@ def backdrop(region):
     return _cache[key]
 
 
+LURKERS = [(58, 94), (207, 93), (366, 95), (470, 93), (580, 94)]
+GEYSERS = [(96, 85, 7.3, 0.0), (318, 86, 9.1, 3.1), (548, 85, 8.2, 5.4)]      # x, base y, seconds between, offset
+
+
 def ambient(s, region, t):
     """Drifting leaves / embers / snow / stars."""
+    if region == 0:                               # eyes open and close in the undergrowth
+        for i, (x, y) in enumerate(LURKERS):
+            ph = (t * .33 + i * 1.7) % 4
+            if ph < 1.3 and not (.55 < ph < .65):
+                c = (255, 215, 80) if i % 2 == 0 else (235, 80, 70)
+                s.fill(c, (x - 2, y - 4, 1, 1))
+                s.fill(c, (x + 2, y - 4, 1, 1))
+    if region == 1 and ("front", 1) in _cache:    # geysers erupt behind the near ridge
+        for gx, gy, per, off in GEYSERS:
+            p = ((t + off) % per) / 2.6
+            if p >= 1:
+                continue
+            height = 52 * math.sin(math.pi * p) ** .8
+            for j in range(30):
+                f = (t * 2.2 + j * .137) % 1
+                x, y = gx + math.sin(t * 9 + j * 2.1) * (1 + 3 * f), gy - f * height
+                w = int(5 - 3 * f)
+                s.fill((255, 235, 130) if f < .3 else (255, 150, 50) if f < .7 else (205, 70, 40), (int(x) - w // 2, int(y), w, w))
+            for j in range(12):
+                a = (t * 1.3 + j * .29) % 1
+                x, y = gx + (j - 5.5) * 6 * a, gy - height * 1.05 * 4 * a * (1 - a) * (.6 + .08 * (j % 4))
+                s.fill((255, 170, 60), (int(x), int(y), 2, 2))
+            for j in range(6):                    # steam at the top
+                f = (t * .8 + j * .17) % 1
+                g = 150 + j * 12
+                s.fill((g, g - 6, g), (int(gx + math.sin(t + j) * 8 * f), int(gy - height - f * 14), 3, 2))
+        s.blit(_cache["front", 1], (0, 0))
+        for i, (x, y, w) in enumerate(_cache.get("pools", ())):
+            if math.sin(t * 3 + i * 1.7) > .55:
+                s.fill((255, 238, 150), (x - w // 4 + (i * 7) % (w // 2), y + 1 + i % 2, 2, 1))
     if region == 3:
         for i in range(30):
             x, y = (i * 89 + t * (4 + i % 9)) % W, (i * 53 + t * (i % 3)) % 150
@@ -1213,6 +1370,24 @@ def ambient(s, region, t):
                 draw_twinkle(s, int(x), int(y), 3 if k > .92 else 2, (220, 200, 255))
             else:
                 s.fill((225, 215, 255), (int(x), int(y), 1 + i % 2, 1 + i % 2))
+        rg = random.Random(int(t // 9))           # now and then a shooting star
+        start = rg.uniform(0, 7.5)
+        k = (t % 9 - start) / .7
+        if rg.random() < .7 and 0 <= k <= 1:
+            x0, y0 = rg.randrange(260, 640), rg.randrange(0, 60)
+            for j in range(12):
+                q = max(0, k - j * .035)
+                col = int(255 * (1 - j / 12))
+                s.fill((col, col, 255), (int(x0 - q * 150), int(y0 + q * 58), 2 if j < 4 else 1, 2 if j < 4 else 1))
+        k = (t % 55) / 16                         # a small ship crosses the sky
+        if k < 1:
+            x, y = int(-20 + k * (W + 40)), int(38 + math.sin(t * .8) * 3)
+            pygame.draw.polygon(s, (190, 200, 225), [(x - 7, y - 2), (x + 4, y - 2), (x + 9, y), (x + 4, y + 2), (x - 7, y + 2)])
+            pygame.draw.polygon(s, (110, 120, 170), [(x - 7, y - 2), (x - 10, y - 5), (x - 5, y - 2)])
+            pygame.draw.polygon(s, (110, 120, 170), [(x - 7, y + 2), (x - 10, y + 5), (x - 5, y + 2)])
+            s.fill((120, 230, 255), (x + 1, y - 1, 3, 1))
+            s.fill((255, 140, 60) if int(t * 14) % 2 else (255, 220, 110), (x - 12, y - 1, 4, 2))
+            s.fill((255, 70, 70) if int(t * 2) % 2 else (90, 255, 140), (x - 2, y + 2, 1, 1))
         return
     color = [(185, 220, 110), (255, 160, 60), (245, 250, 255), (220, 190, 255)][region]
     for i in range(22):
@@ -1220,6 +1395,12 @@ def ambient(s, region, t):
         fall = -1 if region in (1, 3) else 1
         sy = (i * 61 + t * fall * (12 + i % 9)) % VIEW.h
         pygame.draw.rect(s, color, (int(sx + math.sin(t + i) * 5), int(sy), 2, 2))
+    if region == 2:
+        for i in range(48):
+            sx = (i * 97 + t * (14 + i % 6)) % W
+            sy = (i * 43 + t * (10 + i % 8)) % VIEW.h
+            z = 2 if i % 3 == 0 else 1
+            s.fill((255, 255, 255) if i % 2 else (215, 232, 250), (int(sx + math.sin(t * 1.3 + i) * 4), int(sy), z, z))
 
 
 def spline(pts, step=2.0):
@@ -2409,6 +2590,8 @@ class Hero:
 
 
 # ===================== ENERGY SHIELD ART =====================
+LOGO_PNG = "iVBORw0KGgoAAAANSUhEUgAAADwAAAAeCAYAAABwmH1PAAAMA0lEQVR42s1YfZCV1Xn/Pc9578fe3bt3P7q7LAjukiAsIMiAQAVkqZSoSNJa700TjKlm1DE2ZVpxzEjlctE0MR+0MS3WSSadttNR762UmEpNIi5r0QYFQ1UICEFWhIFdd2W/78d7nqd/vO97d+ukun51ODM799xz3vfu+T0fv/N7HsLHMJLZrEkmk0gR2WDt4i9/rmbJutVLaqY0XuYWCysrG2orS4VSs7K2mGg4hJJC8nYE6pxzIqZruO+dPDu8t+/M2VcP/fLFF17f9ujbwW+pKqdyOcqlUgJAP8pZ6aMCzSaTQkQKAHM+v2bqgpvWrW64uOXqSDyxLFxZMSVUGQZIICRQVYgrsKIgEEAEgEHM3lEYKAyPID/Q35MfGHzxna4zTx/b9dzPDj6y4xgAEBNueOxxk0ul7P8r4HQ6zVvvv19UBACwfse311RNbb6lsr7+2topzXHjRGHzBbj5PERKVtQSWKEAKUBCnp9IARVvJh4gVQJzNEROJApxBedPny0O9g39vO+tcz/adf2GJwEoMWPzffdxJpORTxxwVrMmRSkLgG588gfXT5rduqGyoW5FqLoS7mgBbr7kqqsEAhMTgQAlhUIBKJQAUYUqwGCoAqrqWwAQBURFVUlArBQyjqmMwR0eRf+Z3pfOHTv5nac+97UcAKzs6HA6V62yHyTMJw5YlRQgIpIrHrx70byrr/ibSTOmLjNRRmFgWNSKKsBETAwCQN4p/P8g8EETQX3AIAIUEBHAN4oKoExQJZAQVESFVJgJoaoqU8oX0X28q7Nr76F79v75/fuICZvv2zxhb08IcFrTvJW3iqpi/X/++PbG6S0P1U1qDOcH+q2qBREZqJeTNM7WY4AJ4s89b3pfVD2PqipAAqgHWsDeBpG3pt5cxAobVq6uNkPdA27v8Te3PrHqS98CUEpmsxPKbZoIMeVSKYtpidqbHv3+D6cunPNHVLCwxZIlQ6bMPUpBJJTjK1jyvBrEnZY3FIAXjwr4YS3j9gMDlG0ECtLBUihsQrEq9P66a9+hn3T8yYHMtiN+iLvvhceZCNir/urOSz792TU7G9pa2kr9gy6sGmY2HjQaA6co52LZwyDoGFQPAI0ZRQJgjDI4JQXEe1P8Z4Nc9/idDIpFtaXztnZu65K5iehz0Yb49Z2rVu19P9Dm/cAu/8Yd8+amrn2mfmZLa6FvwAWRAyIi8rGSf5jyd/LWfE8plWFCIBD1PhWAeHDLhhAoRAUSGFEBS/BBqxf+PhuAiBTKxaFBN1RXFY9NbUxVtbW+sveGW46u7Eg7Xf/YKRMGnNY0b5/7p3J5+s5L5n3+uo7aluZJhfP9Lhl2vAhVKPtuJJ+ISMsGeHfSqCokgO2xFdTPaw0MBv8ZP0pUA6LD2LsBaC8AYJUAJi7lRyWUqIpUTWlKVU6ftv/5P37g9WQ2aw7ncvr+gFWpHe106vDz1Uu/+qWf1bW1thbP97vE5IjPrFT2YpCr5HGWjrEVBWgJ0LLHPKDeJwDlMoDx66rkp7T/PPC/ctnbJ98YBGJDtli0oXjMRJub1kWnTtu1+7YNZ6FpRqZT3wswpdvbTaa11V7z8AM7mhe2Lcu/3ecaQ06Z4sqE4rGVn1Nj6+SzdZnN3pXDGhjAO/TYveVbULmcH2XgFBiPPAMJIGVjEVQUSsSlfEFC9bUV4UT8MxFT9893rP1OoRMgdHbqb2XppGZNjlL2mif/7i9mrVn+PR0adqHigBUceDW4H1WFiISIwMxQVoKqqnfXECuYGOSFrEBJfVHh45LA40Fu+uEr3l75ZIwyD3gcAKgliLJ/rY3tKSlErBuqr3fOvfBK7tk1X0klVU1unMY340KZf82XyuKH7pnftGz+4yHDYLFGmbxDe4dRgC2xIROLcShexZFYjE04xGyYTSzKoWiUnXCYVYmsK6IiogApEY3lIsq5GdxIFgrriVWrzKpsVIlEoCIQKAuJ/46AYOGrMiisClxYCCyUlN1C3g1P+p1LE/NnHf7FZSteG5/P5WspDSCjSol5M7aHJ9WF8+dHbCgSJoEGrGFD0QrjRKJOvrcfg73dv0G+tA+qb7x9/GQfheQNYWqbMrM1Vhgp/G44Vjk/VltbH6qOoTgyDHFdqwwjZZlJfiQzrIoIM0xVhGEcdgtFiAg4EoYJG9hSAcWhERGxpGRIytcXICpQWFi/OAEptFRiEwlrYt4l321If/U/ZieTI37uqROEcobILv2nb66rbptxRXFg1FrAhFXhAELG4XB1tTl/4vQ7/V1nsr1HTj7W+bXMCwCK7+KAfwsm02/8/cZLr1u7onpq05erpjWtjV9UZ/LnB6yKsvrllUdIZKOJapMfGUX3kRNHCv1DTw+dOXskP5QfijbUTK6oTcwJ1yeWx6ZO+hRCDmR4VJQMB/mt6rlafR3u5R1zaWDYrbioYVrLvBkbM0Rbkpo1OaQsedeQcoaIVu/f+WLt9MkLZHhQmNk4AltbnzClwREZfPPMtue++6OHzjz+81MBOWVFzCHsoT17gMb2Hp29p4HQDgDtkvEiGADwew/fu7jlqqXp+MXN19p8Xt2iCyVDjJAN1SRM34lTR8+89OrXn12/8SkApd9yU0aXPfHXqcSs6dsizXX1MjAsxMwQ9nJYFRbWV2lBrItSRYWOnu4eevUfcrPefmTHWWzZQhQok8W5HySbV1yepdFRa4waZbLh6oQZPvHWb3qff/XWF+7c1AEA6Y4O53DPds2lcu9djKtSMpfj8Y2BdU/97V0N89u+FYrHDFzX5Ug8dO6V44/tuHnTbTh6dJCYceXu3Q6wB409c7S74RA1tm/RfzXGqgja7v6zGVPXr95ZMaV+tgwMCdiw+tRvYT1y1DHBB1HXxGPO6ecObH7lCxvvX9nR4ZDvXV38zI//q3bupxfrwLAYQxqprXEGXn/z35/d8tAteHpvT1o7nAzaLYj0gzcKkiaZzCJFZNsfeWDtlGuX7IhNaQqf3LXv739x3a13EBOu3L3Z6VyV+b8kIS3c/4hzYNHtpZkbbm+5+Cuf/VW4tjIh+VGAvSI60G9a1t8EEhGKRXmg61zXvhvvnYWTJwsEAK0bb5rXvH7dwVB1DFIsCdfWmMH/PvbMy5+59RoC3CvTaaczk3E/civotWw4NzdVXPLE9++JNtav6Fxx43VZVZPaskUxgfJu4f79oQOLFpUu/5dt9zWtXrK1NNBvQWQUDKiUJavnXAV7hYxFZcz0/PJXf/jaDRt3OgAQX3zp2mhTHdn+oaKTiIf73zh98OV7v3mDqlpKpczHARYAcnNTRT+iHgTwIBEhFdxWExgHfvpTC1U6eWfqhxVzLrorUpdIaL6kapQE4nvXv+rGZKuGomGNNtR+EcBOBkBmUuNqEYDCEc6fGxjq23v4D3DgRD/lUoxczuJjHBkiCeSpquIDNeUyGVEAPdtzZ0cHB4/bcAglFbUaFCUoy02vsUCAJaMjJXLC0eV1Vy+u5ubbvlDPFVUL3JESrAk7fQePbjp59ze6VnZ0OEh9vGDHERpU9UP101IAQ5VcNUeEwlBlKas2Cf7gy1YGiEnyJeVoRVPNsuXzuGr15UuceFWCohUYPv7WoaM3f/3hZDZr/F7RJzk+VLt1NqAgUqs0WVwLtaB3gx3TSoFCtBKqqeJo6+T5HK2vXhCKR1mKeQydOvWXAEpIfvgDfcKDMkSCpUsrQhFnJpWKICiXmwNBX2x8Dc5eEwFhhkSxkEv5ocWIRzDa03vw9Zs3PZnWNOcoZS9AsEhmswxN8/QvLmuPNFRPtsW8KIMA8ZQWFEI+W5NAyZbnQkCorvoijjbWwDUWw909PwGR7NnTzrgwB3UnkwTKSHxGy11OZRQqVsteLffF/KrUL0VJFSri1QThSMgpOcZId6+OHHljN1TR2bP9QgxlqCqIyJ2zY9uG2KzpV5UGhoQYRlVBnpsBYr8hPO49GtfytVrjlKzESr3nqXfX88cAAIdmX2iACR7Y0Mwnvr2pcsHMzQIVEBhkPLDqNyBoXNlJfkXm19zk9RjEGTnb32XAL490vtTjmYLkQgOLRYucT+383qOVl11yPfIFqyoGbLxeSllKBo1CO9ZLCzqNQkpuEaXB4eP/A4cWDMFF+55gAAAAAElFTkSuQmCC"
+
 BW, BH = 58, 64                                   # bubble pixel size (drawn at 2x)
 CRACKS = [[(40, 6), (36, 14), (41, 20), (35, 27)], [(36, 14), (29, 17)], [(8, 40), (15, 37), (17, 45), (24, 48)],
           [(52, 38), (45, 41), (47, 49), (41, 54)], [(15, 37), (12, 29)]]
@@ -2458,6 +2641,18 @@ def draw_bubble(s, cx, bottom, frac, t, ripples):
         for line in CRACKS[:3 if frac > .18 else 5]:
             pygame.draw.lines(img, (255, 255, 255, 235), False, line)
         alpha = 90 if math.sin(t * 31) + math.sin(t * 13) > .7 else 230
+    cut = int(BW * .36)                           # sliced open: inside of the far wall on the left, outer skin right
+    for y in range(BH):
+        for x in range(cut):
+            d = _inside(x, y)
+            if d > 1:
+                continue
+            if x >= cut - 9:
+                img.set_at((x, y), (70, 140, 225, 125) if d > .84 else (90, 170, 255, 34 if (x + y) % 2 else 14))
+            else:
+                img.set_at((x, y), (0, 0, 0, 0))
+    ch = (1 - (((cut + .5 - BW / 2) / (BW / 2)) ** 2)) ** .5 * BH / 2
+    pygame.draw.ellipse(img, (200, 235, 255, 210), (cut - 4, BH / 2 - ch, 8, ch * 2), 1)
     img = pygame.transform.scale(img, (BW * 2, BH * 2))
     img.set_alpha(alpha)
     s.blit(img, img.get_rect(midbottom=(cx, bottom)))
@@ -2480,7 +2675,10 @@ def _vine(s, pts, width, dark, light, thorns=True):
             pygame.draw.line(s, light, (pts[i][0], pts[i][1] - 1), (pts[i + 1][0], pts[i + 1][1] - 1), 1)
         if thorns and i % 2:
             x, y = pts[i]
-            pygame.draw.polygon(s, (222, 205, 150), [(x - 1, y - w // 2), (x + 1, y - w // 2), (x + (i % 4) - 1, y - w // 2 - 3)])
+            tip = (x + (i % 4) - 1, y - w // 2 - 3)
+            pygame.draw.polygon(s, (222, 205, 150), [(x - 1, y - w // 2), (x + 1, y - w // 2), tip])
+            pygame.draw.line(s, (150, 124, 82), (x + 1, y - w // 2), tip)                      # shaded side
+            s.set_at((int(tip[0]), int(tip[1])), (255, 246, 205))                               # lit tip
 
 
 def _curve(a, b, c, n=9):
@@ -2546,7 +2744,13 @@ def thornlord_image(t, wind, slam, rage, frac, flash=False):
                                           (41, 28 + mouth + hy), (35, 28 + mouth + hy)])
     pygame.draw.polygon(s, (236, 190, 62), [(29, 15 + hy), (29, 5 + hy), (33, 9 + hy), (38, 2 + hy), (43, 9 + hy),
                                             (47, 5 + hy), (47, 15 + hy)])                     # crown
-    pygame.draw.line(s, (255, 232, 140), (30, 14 + hy), (46, 14 + hy))
+    for x0, x1, tip_y in ((29, 33, 5), (33, 38, 2), (38, 43, 9), (43, 47, 5)):               # shadow on each point's right face
+        pygame.draw.polygon(s, (186, 134, 42), [((x0 + x1) // 2 + 1, tip_y + 3 + hy), (x1, 15 + hy), ((x0 + x1) // 2, 15 + hy)])
+    pygame.draw.rect(s, (176, 124, 38), (29, 13 + hy, 18, 2))                                  # band
+    for x in (30, 34, 40, 45):
+        s.set_at((x, 13 + hy), (255, 244, 170))                                                 # rivets catch the light
+    pygame.draw.line(s, (255, 232, 140), (30, 12 + hy), (46, 12 + hy))
+    pygame.draw.line(s, (255, 244, 180), (29, 6 + hy), (29, 12 + hy))
     if frac > 0:
         draw_shard(s, 38, 10 + hy, 0, True, 6)
     return finish_boss(s, None, (38, 10 + hy), 0, frac, t, flash)
@@ -2591,19 +2795,25 @@ def tyrant_image(t, wind, blast, rage, frac, flash=False):
     heat = max(wind, blast, .5 if rage >= 3 else 0)
     lava = (255, int(105 + 80 * pulse + 70 * heat), int(30 + 60 * heat))
     breathe = round(math.sin(t * 2) * 1.2 - 2 * wind)
-    for side, cx in ((-1, 17), (1, 59)):                       # smoke from both craters
-        for i in range(5 + int(7 * wind)):
-            k = (t * (.5 + wind * .5) + i / (5 + int(7 * wind)) + (side > 0) * .1) % 1
-            shade_ = 70 + int(60 * k)
-            pygame.draw.circle(smoke, (shade_, shade_ - 8, shade_, int(190 * (1 - k))),
-                               (int(cx + side * k * 8 + math.sin(t * 2 + i) * 2), int(17 - k * 17)), int(3 + 5 * k))
-    for side, cx in ((-1, 17), (1, 59)):                       # volcano shoulders
-        y = 17 + breathe
-        pygame.draw.polygon(s, rock2, [(cx - 5, y), (cx + 5, y), (cx + 15, y + 22), (cx - 15, y + 22)])
-        pygame.draw.polygon(s, rock3, [(cx + side * 5, y), (cx + side * 15, y + 22), (cx + side * 5, y + 22)])
-        pygame.draw.ellipse(s, lava, (cx - 5, y - 2, 11, 5))
-        pygame.draw.lines(s, lava, False, [(cx - 1, y + 2), (cx - 4, y + 8), (cx - 1, y + 12), (cx - 5, y + 19)])
-        pygame.draw.line(s, lava, (cx + 3, y + 2), (cx + 6, y + 9))
+    peak = 7 + breathe // 2
+    for side, cx in ((-1, 11), (1, 65)):                       # smoke from both craters, behind the cones
+        for i in range(7 + int(6 * wind)):
+            k = (t * (.45 + wind * .5) + i / 7 + (side > 0) * .13) % 1
+            g = 58 + int(52 * k)
+            pygame.draw.circle(smoke, (g, g - 6, g + 2, int(200 * (1 - k) ** 1.2)),
+                               (int(cx + side * k * 9 + math.sin(t * 1.6 + i * 2) * 3), int(peak - 1 - k * 10)), int(3 + 4 * k))
+    for side, cx in ((-1, 11), (1, 65)):                       # volcanoes rising from his back
+        base = 36
+        pygame.draw.polygon(s, rock3, [(cx - 4, peak), (cx + 4, peak), (cx + 13, base), (cx - 13, base)])
+        pygame.draw.polygon(s, rock2, [(cx - 4, peak), (cx, peak), (cx - 2, base), (cx - 13, base)])    # lit flank
+        pygame.draw.polygon(s, dim(rock3, .7), [(cx + 4, peak), (cx + 13, base), (cx + 8, base)])      # shaded flank
+        for d in (-9, -3, 8):
+            pygame.draw.line(s, dim(rock3, .75), (cx + d * .35, peak + 2), (cx + d, base), 1)             # ridges
+        pygame.draw.ellipse(s, dim(lava, .6), (cx - 5, peak - 2, 10, 5))
+        pygame.draw.ellipse(s, (255, 235, 140), (cx - 3, peak - 1, 6, 3))                                        # crater
+        trail = [(cx + side * 2, peak + 2), (cx + side * 4, peak + 9), (cx + side * 3, peak + 14), (cx + side * 8, base - 2)]
+        pygame.draw.lines(s, dim(lava, .55), False, trail, 3)
+        pygame.draw.lines(s, lava, False, trail, 1)                                                   # lava running down
     for side in (-1, 1):                                       # arms and fists
         swing = round(math.sin(t * 1.8 + side) * 2)
         fx, fy = 38 + side * 28, 47 + swing - round(5 * wind)
@@ -2625,6 +2835,15 @@ def tyrant_image(t, wind, blast, rage, frac, flash=False):
     if wind > .1:
         pygame.draw.circle(s, lava, (38, 39), int(2 + 5 * wind))
         pygame.draw.circle(s, (255, 244, 190), (38, 39), int(3 * wind))
+    for i, (dx, dy) in enumerate(((35, 36), (36, 46), (38 - 28 - 1, 56), (38 + 28 + 1, 56))):      # lava drips
+        k = (t * .7 + i * .29) % 1
+        fall = k * k * 12
+        x, y = dx + (i > 1) * 0, dy + breathe // 2
+        if i > 1:
+            y = 47 + 9 + round(math.sin(t * 1.8 + (-1 if i == 2 else 1)) * 2) - round(5 * wind)
+        s.fill(dim(lava, .8), (x, y, 1, 1 + int(k * 3)))                                          # bead stretches, then falls
+        if k > .55:
+            s.fill(lava, (x, y + int(fall) + 2, 1, 2))
     mx, my = _mouth(wind, blast)
     hx, hy = 38 + mx, 21 + my + breathe // 2
     for side in (-1, 1):                                       # horns
@@ -2674,11 +2893,14 @@ def draw_flame(s, hx, hy, bx, by, k, blast, after, origin=None):
         p = (t * 2.6 + i * .6180339) % 1
         if p > reach or p < after * 1.4:
             continue
-        spread = ((i * .754877) % 1 - .5) * (6 + 74 * p)
-        x = x0 + (tx - x0) * p
-        y = y0 + (ty - y0) * p + spread + math.sin(t * 30 + i) * 3
+        lick = .6 + .4 * math.sin(t * 7 + i * .37)
+        spread = ((i * .754877) % 1 - .5) * (4 + 40 * p) * lick
+        wave = math.sin(t * 11 - p * 10) * 13 * p + math.sin(t * 5.3 + p * 17) * 7 * p
+        tongue = -(14 + 10 * math.sin(t * 9 + i)) * p * (1 - p) * 4 if i % 5 == 0 else 0
+        x = x0 + (tx - x0) * p + math.sin(t * 20 + i) * 2
+        y = y0 + (ty - y0) * p + spread + wave + tongue - 10 * p * (1 - p)
         col = ((255, 250, 200) if p < .2 else (255, 205, 70) if p < .45 else (255, 130, 40) if p < .75 else (215, 60, 35))
-        size = int(3 + 8 * p)
+        size = int(3 + 7 * math.sin(math.pi * min(1, p * 1.15)) + 2 * p)
         s.fill(col, (int(x) - size // 2, int(y) - size // 2, size, size))
 
 
@@ -2823,9 +3045,17 @@ def cast_over(s, cast, hx, hy):
             if 0 < q < 1:
                 tall = math.sin(math.pi * q) * 92
                 for width, c in ((17, (200, 60, 30)), (11, color), (5, (255, 220, 110))):
-                    sway = math.sin(age * 25 + n * 2 + width) * 5
-                    pygame.draw.polygon(s, c, [(x - width, y), (x + sway, y - tall * (1 - (17 - width) * .02)),
-                                               (x + width, y)])
+                    top = tall * (1 - (17 - width) * .02)
+                    left, right = [], []
+                    for m in range(1, 6):
+                        f = m / 6
+                        w = width * (1 - f) ** .8
+                        sw = math.sin(age * 22 + n * 2 + m * 1.7 + width) * (4 + 5 * f)
+                        h = top * f * (.82 + .18 * math.sin(age * 17 + m * 2.3 + n))
+                        left.append((x - w + sw, y - h))
+                        right.insert(0, (x + w + sw, y - h))
+                    tip = (x + math.sin(age * 25 + n) * 6, y - top * (1.05 + .12 * math.sin(age * 13 + n * 3)))
+                    pygame.draw.polygon(s, c, [(x - width, y)] + left + [tip] + right + [(x + width, y)])
                 for j in range(5):
                     rise = (q * 1.6 + j * .21) % 1
                     s.fill((255, 200, 80), (int(x - 15 + (j * 13) % 30), int(y - rise * (tall + 24)), 3, 4))
@@ -3117,6 +3347,17 @@ def queen_image(t, wind, _slam, rage, frac, flash=False):
     for dx, dy, a, i in orbit:
         if math.sin(a) >= 0:
             shard(dx, dy, i)
+    for sx, sy, n in ((30, 38, 5), (47, 40, 4), (36, 20, 3), (22, 56, 3), (53, 52, 3)):         # fixed glints on gown and hair
+        for j in range(n):
+            if 0 <= sx + j < 76 and 0 <= sy + hy - j < 62 and s.get_at((sx + j, sy + hy - j))[3]:
+                s.set_at((sx + j, sy + hy - j), (255, 255, 255))
+    band = (t * 26) % 150 - 40                                                                   # a slow sheen crossing the gown
+    for off, k in ((0, .55), (5, .3)):
+        for x in range(76):
+            y = int(band + off) - x
+            if 0 <= y < 62 and s.get_at((x, y))[3] and not (30 <= x <= 46 and 12 <= y <= 28):
+                c = s.get_at((x, y))
+                s.set_at((x, y), tuple(int(c[j] + (255 - c[j]) * k) for j in range(3)) + (c[3],))
     return finish_boss(s, None, (38, 10 + hy), 2, frac, t, flash)
 
 
@@ -3228,15 +3469,33 @@ def guard_image(theme, t, wind, slam, rage, frac, flash=False):
     s = pygame.Surface((40, 42), pygame.SRCALPHA)
     dark, light, glow = GUARD_COLORS[theme]
     bob = round(math.sin(t * 2.4 + len(theme)))
-    for x in (13, 22):
+    for x in (13, 22):                                          # legs: lit edge, shaded plate, boots
         pygame.draw.rect(s, dark, (x, 30, 6, 11))
+        pygame.draw.line(s, dim(light, .8), (x, 31), (x, 37))
+        pygame.draw.line(s, dim(dark, .6), (x + 5, 31), (x + 5, 40))
         pygame.draw.rect(s, light, (x - 1, 38, 8, 3))
+        pygame.draw.line(s, dim(light, .7), (x - 1, 40), (x + 6, 40))
     pygame.draw.polygon(s, dark, [(10, 17 + bob), (30, 17 + bob), (27, 31), (13, 31)])
     pygame.draw.polygon(s, light, [(15, 19 + bob), (25, 19 + bob), (23, 28), (17, 28)])
-    s.fill(glow, (18, 22 + bob, 4, 4))
-    for x in (9, 31):
-        pygame.draw.circle(s, light, (x, 19 + bob), 4)
-    pygame.draw.rect(s, light, (13, 7 + bob, 14, 11), border_radius=3)
+    pygame.draw.polygon(s, dim(light, .72), [(20, 19 + bob), (25, 19 + bob), (23, 28), (20, 28)])   # shaded right half
+    pygame.draw.line(s, tint(light, .55), (15, 19 + bob), (17, 27))
+    pygame.draw.rect(s, dim(dark, .55), (13, 29, 14, 2))                                         # belt
+    s.set_at((20, 29), glow)
+    pulse = (math.sin(t * 3.2 + len(theme)) + 1) / 2                                             # shard power in the chest
+    halo = pygame.Surface((14, 14), pygame.SRCALPHA)
+    for r, a_ in ((6, 40), (4, 70)):
+        pygame.draw.circle(halo, (*glow, int(a_ * (.5 + .5 * pulse))), (7, 7), r)
+    s.blit(halo, (13, 17 + bob))
+    pygame.draw.circle(s, dim(dark, .45), (20, 24 + bob), 3)
+    pygame.draw.circle(s, glow, (20, 24 + bob), 2 if pulse < .5 else 3)
+    s.set_at((20, 24 + bob), tint(glow, .45 + .5 * pulse))
+    for x in (9, 31):                                           # pauldrons with a dark underside
+        pygame.draw.circle(s, dim(light, .68), (x, 20 + bob), 4)
+        pygame.draw.circle(s, light, (x - 1, 19 + bob), 3)
+        s.set_at((x - 2, 17 + bob), tint(light, .6))
+    pygame.draw.rect(s, dim(light, .72), (13, 7 + bob, 14, 11), border_radius=3)                 # helm
+    pygame.draw.rect(s, light, (13, 7 + bob, 12, 10), border_radius=3)
+    pygame.draw.line(s, tint(light, .55), (15, 7 + bob), (22, 7 + bob))
     pygame.draw.rect(s, (24, 16, 30), (15, 11 + bob, 10, 3))
     for x in (16, 22):
         s.fill(glow, (x, 12 + bob, 2, 2))
@@ -3281,8 +3540,14 @@ def draw_beam(s, hx, hy, bx, by, k, hit, after):
             s.fill((205, 160, 255), (int(ox + math.cos(a) * d), int(oy + math.sin(a) * d), 3, 3))
         pygame.draw.circle(s, (130, 60, 210), (ox, oy), int(r))
         pygame.draw.circle(s, (255, 240, 255), (ox, oy), int(r * .5))
-        if int(t * (5 + 14 * k)) % 2:
-            pygame.draw.line(s, (255, 90, 130), (ox, oy), (tx, ty), 1)
+        ta = math.atan2(ty - oy, tx - ox) % math.tau
+        ease = min(1, k * 1.1) ** 2
+        for j in range(11):
+            a0 = 1.5 * math.pi + (j - 5) * .24 + math.sin(t * 3 + j) * .05
+            a = a0 + (ta - a0) * ease + (j - 5) * .01 * (1 - ease)
+            if j % 2 == 0 or int(t * 14 + j) % 3:
+                col = (255, 90, 130) if j % 3 == 0 else (205, 160, 255)
+                pygame.draw.line(s, col, (ox, oy), (ox + math.cos(a) * 420, oy + math.sin(a) * 420), 1)
     elif after < .6:
         reach = min(1, hit * 2.5)
         end = (ox + (tx - ox) * reach, oy + (ty - oy) * reach)
@@ -3930,6 +4195,15 @@ class Battle:
         else:
             self.crystal = 1 + int(bonus("c_hits"))
         return True
+    def death(self, e):
+        a, b = DEATH_COLORS.get(e.d.get("art"), ((230, 90, 90), (150, 30, 40)))
+        for i in range(42):
+            ang = random.uniform(-math.pi, 0) if i % 3 else random.uniform(-math.pi, math.pi)
+            sp = random.uniform(40, 150)
+            self.parts.append([e.x + random.uniform(-10, 10), e.y - 18 + random.uniform(-14, 8), math.cos(ang) * sp,
+                               math.sin(ang) * sp - 30, random.uniform(.4, 1.0),
+                               random.choice([a, a, b, tint(a, .5)])])
+
     def burst(self, e, color):
         for _ in range(16):
             self.parts.append([e.x, e.y - 18, random.uniform(-70, 70), random.uniform(-110, 10),
@@ -3974,7 +4248,7 @@ class Battle:
         xp = round(e.d["xp"] * self.scaling ** 0.6)
         self.xp += xp
         self.ups += self.hero.gain_xp(xp)
-        self.burst(e, (230, 90, 90))
+        self.death(e)
         if random.random() < 0.55 * (1 + self.st["luck"]):
             self.drop(e.x, e.y - 20)
 
@@ -4240,7 +4514,11 @@ class Battle:
         h = e.boss["hole"]
         if e.cast is None:
             e.hole_t += dt
-            if e.hole_t < h["every"]:
+            alone = not any(a is not e for a in self.living())
+            if e.hole_t < (10.0 if alone else h["every"]):
+                return False
+            if alone and random.random() > .65:          # guards gone: a fair chance every ten seconds
+                e.hole_t = 0.0
                 return False
             e.cast, e.mode = 0.0, "hole"
         if e.mode != "hole":
@@ -4259,7 +4537,7 @@ class Battle:
         if e.guard_t >= e.boss["guards"]:
             e.guard_t = 0.0
             self.summon([random.choice([k for k in kinds if k not in alive] or kinds)], e)
-            self.say("Guards! Another of you, to me.")
+            self.say("My Guards, reality itself.")
 
     def summon(self, kinds, boss):
         used = {a.spot for a in self.living()}
@@ -4298,7 +4576,7 @@ class Battle:
                 img = boss_frame(e.kind, BOSS_ART[e.kind][0], pygame.time.get_ticks() / 1000, wind, slam, e.phase,
                                  0 if bare else max(0, e.hp / e.max), e.flash > 0)
             else:
-                img = enemy_sprite(e.kind, e.scale, e.flash > 0)
+                img = enemy_sprite(e.kind, e.scale, e.flash > 0, e.hp > 0 and (e.lunge > 0 or e.timer > e.delay - .35))
             w = img.get_width() * (0.72 if e.boss and not e.boss.get("minor") else 0.85 if e.boss else 1)
             pygame.draw.ellipse(s, shade(REGIONS[self.region][3], -62), (x - w * 0.45, y - 5, w * 0.9, 10))
             if e.hp <= 0 and int(e.fade * 20) % 2:
@@ -4404,7 +4682,7 @@ class Battle:
         for f in self.floats if not self.over else []:
             ui.text(f[2], (f[0], f[1]), f[3], f[4], "center")
         if self.wave == 0 and self.t < STORY_TIME and not self.over:   # a word about the place as the fight opens
-            lines = ui.wrap(PLACES[self.node], 316, 15)
+            lines = ui.wrap(place_text(self.node, self.hero), 316, 15)
             ui.panel((196, 4, 336, len(lines) * 12 + 10), (30, 24, 46))
             for i, line in enumerate(lines):
                 ui.text(line, (364, 15 + i * 12), (215, 205, 240), 15, "center", 326)
@@ -4768,15 +5046,21 @@ class Game:
             self.play_scene("intro")
             return
         self.admin = False
-        link = pygame.Rect(6, 337, 150, 16)
+        link = pygame.Rect(6, 337, 160, 16)
         hot = link.collidepoint(ui.mouse)
-        pygame.draw.ellipse(ui.s, (150, 120, 70), (9, 341, 12, 10))              # a little shell until the real logo arrives
-        pygame.draw.ellipse(ui.s, (200, 170, 100), (9, 341, 12, 10), 1)
-        pygame.draw.line(ui.s, (200, 170, 100), (15, 341), (15, 350))
-        pygame.draw.line(ui.s, (200, 170, 100), (10, 346), (20, 346))
-        ui.text("Shellbound Studio", (26, 339), (255, 235, 170) if hot else (190, 180, 215), 14)
+        logo = _cache.get("logo")
+        if logo is None:
+            import base64, io
+            raw = pygame.image.load(io.BytesIO(base64.b64decode(LOGO_PNG)), "logo.png")
+            try:
+                raw = raw.convert_alpha()
+            except pygame.error:
+                pass
+            logo = _cache["logo"] = pygame.transform.smoothscale(raw, (28, max(1, round(28 * raw.get_height() / raw.get_width()))))
+        ui.s.blit(logo, (8, 351 - logo.get_height()))
+        ui.text("Shellbound Studio", (40, 339), (255, 235, 170) if hot else (190, 180, 215), 14)
         if hot:
-            pygame.draw.line(ui.s, (255, 235, 170), (26, 351), (128, 351))
+            pygame.draw.line(ui.s, (255, 235, 170), (40, 351), (142, 351))
             if ui.click:
                 open_url("https://html-url-3af007.netlify.app/")
                 ui.click = False
@@ -5109,7 +5393,7 @@ class Game:
                               if k in CARRIERS[mod]})
                 ui.tip = [MODS[mod][0], MODS[mod][2]] + (["Carried by:"] + who if who else [])
         pygame.draw.line(s, (80, 70, 110), (r.x + 226, r.y + 12), (r.x + 226, r.bottom - 12))
-        for i, line in enumerate(ui.wrap(PLACES[n], 152, 17)):
+        for i, line in enumerate(ui.wrap(place_text(n, self.hero), 152, 17)):
             ui.text(line, (r.x + 236, r.y + 14 + i * 14), (210, 200, 235), 17)
         if n in SHARD_NODES:
             ui.text("Guards a crown shard", (x, r.y + 130), SHARD_COLORS[SHARD_NODES[n]])
