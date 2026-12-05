@@ -91,6 +91,14 @@ DEATH_COLORS = {
     "imp": ((255, 120, 50), (90, 40, 40)), "golem": ((120, 110, 105), (255, 140, 40)),
     "crystal": ((130, 235, 255), (230, 250, 255)), "wisp": ((200, 235, 255), (140, 190, 255)),
     "beetle": ((120, 200, 215), (60, 100, 130)), "knight": ((130, 125, 150), (200, 190, 255)),
+    "thornlord": ((70, 190, 70), (150, 230, 90)), "tyrant": ((255, 120, 30), (255, 200, 70)),
+    "guard_thorn": ((70, 190, 70), (150, 230, 90)),
+    "squire_thorn": ((70, 190, 70), (150, 230, 90)),
+    "guard_ember": ((255, 120, 30), (255, 200, 70)),
+    "squire_ember": ((255, 120, 30), (255, 200, 70)),
+    "guard_frost": ((120, 200, 255), (225, 245, 255)),
+    "squire_frost": ((120, 200, 255), (225, 245, 255)),
+    "queen": ((120, 200, 255), (225, 245, 255)), "monarch": ((140, 80, 200), (200, 160, 255)),
 }
 
 
@@ -2294,7 +2302,7 @@ def clean_item(item, slot=None):
     known = set(ATTRS) | {k + "_pct" for k in ATTRS}
     rarity = item.get("rarity", 0)
     rarity = max(0, min(len(RARITIES) - 1, rarity)) if isinstance(rarity, int) else 0
-    kind = item.get("kind") if item.get("kind") in ITEM_KINDS[item["slot"]] else ITEM_KINDS[item["slot"]][0]
+    kind = item.get("kind") if item.get("kind") in ITEM_KINDS[item["slot"]] or item.get("crown") else ITEM_KINDS[item["slot"]][0]
     return {**item, "rarity": rarity, "kind": kind, "ilvl": item.get("ilvl", 1),
             "uid": item.get("uid") or random.getrandbits(40), "name": item.get("name") or f"{RARITIES[rarity][0]} {kind}",
             "stats": {k: v for k, v in item["stats"].items() if k in known and isinstance(v, (int, float))}}
@@ -2645,8 +2653,6 @@ class Hero:
 
 
 # ===================== ENERGY SHIELD ART =====================
-LOGO_PNG = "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"
-
 BW, BH = 58, 64                                   # bubble pixel size (drawn at 2x)
 CRACKS = [[(40, 6), (36, 14), (41, 20), (35, 27)], [(36, 14), (29, 17)], [(8, 40), (15, 37), (17, 45), (24, 48)],
           [(52, 38), (45, 41), (47, 49), (41, 54)], [(15, 37), (12, 29)]]
@@ -2774,6 +2780,11 @@ def _curve(a, b, c, n=9):
             for k in (i / n for i in range(n + 1))]
 
 
+def _mix(a, b, k):
+    k = max(0.0, min(1.0, k))
+    return tuple(int(a[i] + (b[i] - a[i]) * k) for i in range(3))
+
+
 def boss_frame(slot, fn, t, wind, slam, rage, frac, flash=False):
     """Boss art is costly, so it is redrawn at 12 fps and reused in between."""
     key = (int(t * 12), round(wind * 12), round(slam * 12), rage, round(frac * 40), flash)
@@ -2783,16 +2794,22 @@ def boss_frame(slot, fn, t, wind, slam, rage, frac, flash=False):
     return last[1]
 
 
-def thornlord_image(t, wind, slam, rage, frac, flash=False):
+def thornlord_image(t, wind, slam, rage, frac, flash=False, die=0.0):
     """Layered and redrawn each frame at half size: roots, mantle, arms, trunk, head, crown, jewel.
     wind 0..1 raises the arms, slam 0..1 brings them down, rage is the boss phase."""
     s = pygame.Surface((76, 62), pygame.SRCALPHA)
     dark, vine, leaf, leaf2 = (38, 78, 40), (86, 142, 62), (52, 112, 54), (92, 160, 66)
     bark, bark2, bark3 = (92, 62, 40), (128, 90, 56), (64, 42, 30)
     breathe = round(math.sin(t * 2.1) * 1.2)
+    sag = min(1.0, die * 2)                                     # dying: everything wilts, droops and goes slack
+    if die:
+        wl = min(1.0, die * 1.6)
+        dark, vine, leaf, leaf2 = (_mix(c, w, wl) for c, w in zip((dark, vine, leaf, leaf2), ((58, 50, 34), (122, 106, 58), (104, 92, 48), (150, 128, 66))))
+        bark2, bark3 = _mix(bark2, (96, 80, 62), wl), _mix(bark3, (46, 36, 30), wl)
+        wind, slam, breathe = 0, max(slam, sag), round(sag * 2)
     for i, side in enumerate((-1, -1, -1, 1, 1, 1)):          # swaying ground tendrils
-        reach = 16 + (i % 3) * 9
-        sway = math.sin(t * 2.4 + i * 1.7) * 4
+        reach = (16 + (i % 3) * 9) * (1 - .45 * sag)
+        sway = math.sin(t * 2.4 + i * 1.7) * 4 * (1 - sag)
         _vine(s, _curve((38 + side * 7, 55), (38 + side * reach * .7, 60 + sway * .3),
                         (38 + side * reach + sway, 59 - (i % 3 == 2) * 7 + sway)), 4, dark, vine, i % 2 == 0)
     for i, (x, y, r) in enumerate(((22, 28, 11), (54, 28, 11), (28, 20, 9), (48, 20, 9), (19, 37, 7), (57, 37, 7))):
@@ -2815,16 +2832,18 @@ def thornlord_image(t, wind, slam, rage, frac, flash=False):
         pygame.draw.line(s, bark3, (x, y0), (x - 2, y1), 2)
         pygame.draw.line(s, bark2, (x + 2, y0), (x, y1 - 3), 1)
     pygame.draw.polygon(s, leaf, [(27, 38), (38, 35), (49, 38), (44, 42), (38, 39), (32, 42)])  # moss belt
-    hy = breathe
+    hy = breathe + round(sag * 3)
     pygame.draw.ellipse(s, bark2, (27, 13 + hy, 22, 20))       # head
     pygame.draw.polygon(s, bark3, [(29, 17 + hy), (47, 17 + hy), (44, 20 + hy), (38, 19 + hy), (32, 20 + hy)])
     for side in (-1, 1):                                       # bramble antlers
         base = (38 + side * 10, 18 + hy)
-        tip = (38 + side * 23, 5 + hy + math.sin(t * 1.5 + side) * 1.5)
+        tip = (38 + side * (23 - 5 * sag), 5 + hy + math.sin(t * 1.5 + side) * 1.5 + 11 * sag)
         _vine(s, _curve(base, (38 + side * 21, 18 + hy), tip, 6), 3, bark3, bark2)
     eye = (255, 90, 60) if rage >= 3 else (255, 214, 70)
     if wind > 0 and int(t * 14) % 2:
         eye = (255, 245, 190)
+    if die:                                                     # the yellow eyes gutter out to dead grey
+        eye = _mix((255, 214, 70), (62, 62, 70), (die - .05) / .35)
     for side in (-1, 1):
         pygame.draw.polygon(s, eye, [(38 + side * 8, 21 + hy), (38 + side * 3, 23 + hy), (38 + side * 7, 25 + hy)])
     mouth = 3 + round(3 * max(wind, slam))
@@ -2874,7 +2893,7 @@ def _mouth(wind, blast):
     return round(5 * wind - 11 * blast), round(-5 * wind + 3 * blast)
 
 
-def tyrant_image(t, wind, blast, rage, frac, flash=False):
+def tyrant_image(t, wind, blast, rage, frac, flash=False, die=0.0):
     """Layers: smoke, volcano shoulders, arms, basalt body, glowing cracks, head, crown, jewel, embers."""
     s = pygame.Surface((76, 62), pygame.SRCALPHA)
     smoke = pygame.Surface((76, 62), pygame.SRCALPHA)
@@ -2882,7 +2901,12 @@ def tyrant_image(t, wind, blast, rage, frac, flash=False):
     pulse = (math.sin(t * 3) + 1) / 2
     heat = max(wind, blast, .5 if rage >= 3 else 0)
     lava = (255, int(105 + 80 * pulse + 70 * heat), int(30 + 60 * heat))
-    breathe = round(math.sin(t * 2) * 1.2 - 2 * wind)
+    cool = min(1.0, die * 2.0)
+    if die:                                                     # dying: a last flare, then the fire drains out of the cracks
+        lava = _mix((255, 245, 200), _mix(lava, (66, 34, 32), cool), die * 9 - .2 if die < .12 else 1)
+        rock, rock2, rock3 = (_mix(c, g, cool * .6) for c, g in zip((rock, rock2, rock3), ((60, 56, 60), (88, 82, 84), (40, 36, 42))))
+        wind = blast = 0
+    breathe = round(math.sin(t * 2) * 1.2 - 2 * wind) + round(3 * cool)
     peak = 7 + breathe // 2
     for side, cx in ((-1, 11), (1, 65)):                       # smoke from both craters, behind the cones
         for i in range(7 + int(6 * wind)):
@@ -2904,7 +2928,7 @@ def tyrant_image(t, wind, blast, rage, frac, flash=False):
         pygame.draw.lines(s, lava, False, trail, 1)                                                   # lava running down
     for side in (-1, 1):                                       # arms and fists
         swing = round(math.sin(t * 1.8 + side) * 2)
-        fx, fy = 38 + side * 28, 47 + swing - round(5 * wind)
+        fx, fy = 38 + side * (28 - round(4 * cool)), 47 + swing - round(5 * wind) + round(7 * cool)
         pygame.draw.line(s, rock, (38 + side * 19, 32 + breathe), (fx, fy), 9)
         pygame.draw.line(s, lava, (38 + side * 21, 34 + breathe), (fx - side * 2, fy - 3), 1)
         pygame.draw.circle(s, rock2, (fx, fy + 3), 7)
@@ -2942,9 +2966,11 @@ def tyrant_image(t, wind, blast, rage, frac, flash=False):
     pygame.draw.polygon(s, rock3, [(hx - 10, hy - 5), (hx - 1, hy - 2), (hx + 10, hy - 5), (hx + 9, hy - 2),
                                    (hx, hy), (hx - 9, hy - 2)])
     eye = (255, 250, 200) if wind or blast or rage >= 3 else (255, 190, 50)
+    if die:
+        eye = _mix((255, 220, 120), (66, 62, 70), (die - .05) / .35)
     for side in (-1, 1):
         pygame.draw.polygon(s, eye, [(hx + side * 8, hy - 3), (hx + side * 3, hy - 1), (hx + side * 7, hy + 1)])
-    jaw = 2 + round(7 * blast + 2 * wind)
+    jaw = 2 + round(7 * blast + 2 * wind) + round(6 * cool)
     pygame.draw.polygon(s, lava, [(hx - 6, hy + 3), (hx + 6, hy + 3), (hx + 4, hy + 3 + jaw), (hx - 4, hy + 3 + jaw)])
     for dx in (-4, 0, 4):
         pygame.draw.polygon(s, (240, 225, 200), [(hx + dx - 1, hy + 3), (hx + dx + 1, hy + 3), (hx + dx, hy + 6)])
@@ -3404,17 +3430,21 @@ def draw_title_scene(s, t, saved):
             s.fill(shade((255, 255, 235), 34), (r.x, r.y, r.w, 2))
 
 
-def queen_image(t, wind, _slam, rage, frac, flash=False):
+def queen_image(t, wind, _slam, rage, frac, flash=False, die=0.0):
     """Layers: ice spires, orbiting shards, gown, bodice, arms and staff, hair, face, crown, jewel."""
     s = pygame.Surface((76, 62), pygame.SRCALPHA)
     ice, ice2, ice3, white = (150, 210, 250), (96, 150, 214), (60, 94, 160), (236, 248, 255)
-    hy = round(math.sin(t * 1.8) * 2 - 3 * wind)                  # she floats
+    fz = min(1.0, die / .4)
+    if die:                                                       # dying: the frost takes her, she sinks and the shards fall inward
+        ice, ice2, ice3, white = (_mix(c, f, fz * .7) for c, f in zip((ice, ice2, ice3, white), ((225, 242, 255), (190, 220, 245), (150, 190, 230), (255, 255, 255))))
+        wind = 0
+    hy = round(math.sin(t * 1.8) * 2 - 3 * wind) + round(7 * min(1.0, die * 2))                  # she floats
     for x, h, w in ((10, 24, 6), (20, 36, 5), (56, 36, 5), (66, 24, 6), (4, 13, 4), (72, 13, 4)):
         pygame.draw.polygon(s, ice2, [(x - w, 61), (x, 61 - h), (x + w, 61)])
         pygame.draw.polygon(s, ice, [(x - w, 61), (x, 61 - h), (x - 1, 61)])
         pygame.draw.line(s, white, (x, 61 - h), (x, 61 - h + 7))
-    orbit = [(math.cos(a) * 31, math.sin(a) * 8, a, i) for i in range(6)
-             for a in [t * (1.1 + 2.5 * wind) + i * math.tau / 6]]
+    orbit = [(math.cos(a) * 31 * (1 - .75 * min(1.0, die * 1.6)), math.sin(a) * 8 + 14 * min(1.0, die * 1.6), a, i) for i in range(6)
+             for a in [t * (1.1 + 2.5 * wind + 6 * die) + i * math.tau / 6]]
 
     def shard(dx, dy, i):
         x, y = 38 + dx, 31 + dy + math.sin(t * 3 + i) * 2 - 9 * wind
@@ -3450,6 +3480,8 @@ def queen_image(t, wind, _slam, rage, frac, flash=False):
             pygame.draw.circle(s, white, (int(hand[0]), int(hand[1]) - 3), int(2 + 3 * wind))
     pygame.draw.ellipse(s, (214, 230, 252), (32, 13 + hy, 13, 14))       # face
     eye = (255, 255, 255) if rage >= 3 or wind else (60, 130, 230)
+    if die:                                                       # eyes close and go pale
+        eye = _mix((60, 130, 230), (190, 205, 232), die / .25)
     for x in (34, 40):
         pygame.draw.line(s, (80, 110, 170), (x, 17 + hy), (x + 2, 18 + hy if x < 38 else 16 + hy))
         s.fill(eye, (x, 19 + hy, 2, 2))
@@ -3571,7 +3603,7 @@ def monarch_image(t, wind, slam, rage, frac, flash=False, opts=None):
     gems = [((33, 13 + hy), 0), ((38, 13 + hy), 1), ((43, 13 + hy), 2)]
     if o.get("crown", frac > 0):                                 # only the Triune Crown sits on his head, bobbing with it
         s.blit(crown_pixels(o.get("gems", (True, True, True))), (28, 3 + hy))
-    return finish_boss(s, None, None, 0, frac, t, flash, gems)
+    return finish_boss(s, None, None, 0, frac, t, flash, gems if o.get("crown", frac > 0) else [])
 
 
 GUARD_COLORS = {"thorn": ((62, 108, 52), (110, 160, 70), (255, 220, 80)),
@@ -3769,6 +3801,276 @@ def draw_vapor(s, cx, cy, spread, t, amount, rise=50):
             s.blit(soft_circle(r, col, int(150 * (1 - k) * (1 - .15 * li)) + 10), (int(x) - r, int(y) - r))
 
 
+BOSS_DEATH = {"thornlord": 2.0, "tyrant": 2.0, "queen": 1.8, "monarch": 2.0}     # seconds each boss takes to go
+
+
+def _tinted(img, mult, add=(0, 0, 0)):
+    o = img.copy()
+    o.fill((*mult, 255), special_flags=pygame.BLEND_RGBA_MULT)
+    if any(add):
+        o.fill((*add, 0), special_flags=pygame.BLEND_RGB_ADD)
+    return o
+
+
+def draw_boss_death(s, art, img, x, y, u, t, rage=1):
+    """Each crown boss goes its own way, redrawn live from its own model: the Thorn Lord wilts, his eyes die and vines and leaves fall away;
+    the Tyrant's fire drains out and the cooled stone crumbles to ash; the Queen freezes, cracks and shatters; the Monarch
+    swells with light and vaporizes from the middle out. u runs 0..1."""
+    fn = {"thornlord": thornlord_image, "tyrant": tyrant_image, "queen": queen_image}.get(art)
+    rd = pygame.draw
+    if fn:
+        img = fn(int(t * 12) / 12, 0, 0, rage, 0, False, u)
+    else:
+        img = monarch_image(int(t * 12) / 12, min(1.0, u * 2.2), 0, 1, 0, False, {"hands": u < .3, "crown": False})
+    w, h = img.get_size()
+    left, top = int(x - w / 2), int(y - h)
+    if art == "thornlord":
+        k = max(0.0, (u - .55) / .45)                                          # the husk sinks and fades at the end
+        pic = pygame.transform.scale(img, (w, max(4, int(h * (1 - .25 * k)))))
+        pic.set_alpha(int(255 * (1 - k)))
+        s.blit(pic, pic.get_rect(midbottom=(x, y)))
+        for i in range(10):                                                    # vines snap loose and tumble
+            k2 = (u - .08 - i * .035) / .5
+            if 0 < k2 < 1:
+                side = 1 if i % 2 else -1
+                vx = x + side * (w * .3 + (i % 3) * 7) + side * k2 * 10
+                vy = y - h * .6 + k2 * k2 * h * .7
+                a = k2 * 5 * side + i
+                dx, dy = math.cos(a) * 6, math.sin(a) * 6
+                rd.line(s, (58, 50, 34), (vx - dx, vy - dy), (vx + dx, vy + dy), 3)
+                rd.line(s, (122, 106, 58), (vx - dx, vy - dy), (vx + dx, vy + dy), 1)
+        for i in range(30):                                                    # leaves let go and spiral down
+            k2 = u * 1.5 - ((i * 37) % 10) * .06
+            if 0 < k2 < 1:
+                lx = x + (((i * 53) % 100) - 50) / 100 * w * .75 + math.sin(k2 * 7 + i) * 12
+                ly = y - h * (.95 - ((i * 31) % 60) / 100) + k2 * h * .9
+                col = ((110, 170, 76), (190, 160, 60), (130, 88, 42))[i % 3] if u < .5 else ((170, 140, 60), (130, 88, 42), (96, 70, 40))[i % 3]
+                rd.polygon(s, col, [(lx, ly - 3), (lx + 3, ly), (lx, ly + 3), (lx - 3, ly)])
+        if u > .75:                                                            # a last puff of spores
+            for i in range(14):
+                a = i * 2.4
+                r_ = (u - .75) * 120
+                s.fill((150, 120, 60) if i % 2 else (110, 90, 50), (int(x + math.cos(a) * r_ * (.4 + (i % 4) * .2)), int(y - h * .3 - math.sin(a) * r_ * .5 - (u - .75) * 40), 2, 2))
+    elif art == "tyrant":
+        flare = max(0.0, 1 - u / .12)
+        if flare:
+            glow = pygame.Surface((w, h), pygame.SRCALPHA)
+            rd.ellipse(glow, (255, 200, 90, int(120 * flare)), (0, h * .15, w, h * .8))
+            s.blit(glow, (left, top))
+        sw = 6
+        for i in range(0, w, sw):                                              # the cooled stone breaks up and sifts away
+            loc = max(0.0, (u - .5 - ((i // sw * 7) % 11) / 11 * .22) / .38)
+            if loc >= 1:
+                continue
+            strip = img.subsurface((i, 0, min(sw, w - i), h)).copy()
+            strip.set_alpha(int(255 * (1 - loc)))
+            s.blit(strip, (left + i, top + int(loc * loc * h * .3)))
+        for i in range(40):
+            k2 = (u * 1.5 + i * .027) % 1
+            if u > .05:
+                ex = x + (((i * 47) % 100) - 50) / 100 * w * .6 + math.sin(k2 * 5 + i) * 6
+                ey = y - h * .25 - k2 * h * .85
+                if i % 3 and u < .55:
+                    s.fill((255, int(190 - 120 * k2), 40), (int(ex), int(ey), 2, 2))
+                elif u > .45:
+                    g = 90 + (i * 13) % 50
+                    s.fill((g, g - 4, g + 4), (int(ex), int(ey), 3 if i % 2 else 2, 2))
+    elif art == "queen":
+        if u < .5:
+            sh = int(math.sin(u * 90) * 1.5 * min(1.0, u / .3))
+            s.blit(img, (left + sh, top))
+            cr = min(1.0, max(0.0, (u - .25) / .25))                           # cracks run across the frozen body
+            for i, (ax, ay, bx, by) in enumerate(((.5, .3, .25, .1), (.5, .3, .8, .2), (.5, .3, .4, .7), (.5, .3, .72, .8), (.45, .55, .15, .6), (.55, .5, .9, .55))):
+                pts = [(left + w * (ax + (bx - ax) * cr * f / 4 + ((i * f * 7) % 3 - 1) * .02), top + h * (ay + (by - ay) * cr * f / 4)) for f in range(5)]
+                if cr > 0:
+                    rd.lines(s, (40, 70, 140), False, pts, 3)
+                    rd.lines(s, (255, 255, 255), False, pts, 1)
+        else:
+            v = (u - .5) / .5
+            if v < .08:
+                fl = pygame.Surface((w, h), pygame.SRCALPHA)
+                fl.fill((255, 255, 255, int(200 * (1 - v / .08))))
+                s.blit(fl, (left, top), special_flags=pygame.BLEND_RGBA_ADD)
+            for ty in range(0, h, 8):
+                for tx in range(0, w, 8):
+                    n = (tx // 8) * 7 + (ty // 8) * 13
+                    vx = (tx + 4 - w / 2) * 1.2 + (n * 37 % 21 - 10) * 2
+                    vy = (ty + 4 - h / 2) * .6 - 30 - (n * 13 % 17) * 3
+                    tile = img.subsurface((tx, ty, min(8, w - tx), min(8, h - ty))).copy()
+                    tile.set_alpha(int(255 * (1 - v) ** .8))
+                    s.blit(tile, (left + tx + vx * v * 1.3, top + ty + vy * v * 1.3 + 250 * v * v))
+        for i in range(14):
+            k2 = u * 1.5 - i * .05
+            if 0 < k2 < .5:
+                gx, gy = x + (((i * 41) % 100) - 50) / 100 * w * .8, y - h * (((i * 29) % 90) + 5) / 100
+                a = 1 - 2 * abs(k2 - .25)
+                for dx, dy in ((-5, 0), (5, 0), (0, -5), (0, 5)):
+                    rd.line(s, (255, 255, 255), (gx, gy), (gx + dx * a, gy + dy * a))
+    else:                                                                     # the Hollow Monarch
+        for ry in range(0, h, 3):
+            dist = abs(ry / h - .5) * 2
+            loc = max(0.0, min(1.0, (u * 1.7 - .35 - dist * .7) / .5))
+            if loc >= 1:
+                continue
+            row = _tinted(img.subsurface((0, ry, w, min(3, h - ry))), (255 - int(60 * loc), 255 - int(130 * loc), 255), (int(60 * loc), 0, int(90 * loc)))
+            row.set_alpha(int(255 * (1 - loc)))
+            s.blit(row, (left + int(math.sin(ry * .4 + t * 8) * 4 * loc), top + ry - int(loc * 34)))
+        if .25 < u < .6:                                                       # the orb in his chest flares
+            a = 1 - abs(u - .42) / .17
+            glow = soft_circle(26, (210, 150, 255), int(130 * max(0, a)))
+            s.blit(glow, (int(x) - 26, int(y - h * .3) - 26))
+        draw_vapor(s, int(x), int(y - h * .5), int(w * .3), t, max(0.0, min(1.0, (u - .2) * 2.5) * (1 - max(0.0, u - .8) * 5)), 70)
+        if u < .3:
+            for side in (-1, 1):
+                draw_vapor(s, int(x + side * w * .42), int(y - h * .4), 10, t, .35 * (1 - u / .3), 40)
+
+
+def shard_impact(s, realm, vt, t):
+    """A shard streaks down, strikes the ground and the realm answers: vines and grass, lava fissures and rock, ice crystals."""
+    gx, gy, T = 320, 198, .6
+    k = min(1.0, vt / T) ** 2
+    imp = max(0.0, vt - T)
+    g = min(1.0, imp / 1.4)
+    g = 1 - (1 - g) ** 2.2
+    core = SHARD_COLORS[realm]
+    light = ((150, 240, 150), (255, 190, 90), (210, 240, 255))[realm]
+    ov = pygame.Surface((W, 240), pygame.SRCALPHA)
+    rd = pygame.draw
+    if imp > 0:
+        for rx, a in ((84, 30), (58, 46), (34, 70)):                         # glow pooling on the ground
+            rx = rx * (.4 + .6 * g)
+            rd.ellipse(ov, (*core, a), (gx - rx, gy - rx * .24, rx * 2, rx * .48))
+        for off in (0, .2):                                                  # shockwave rings, flattened to the ground
+            u = imp - off
+            if 0 < u < 1.1:
+                rx = u * 250
+                rd.ellipse(ov, (*light, int(210 * (1 - u / 1.1))), (gx - rx, gy - rx * .2, rx * 2, rx * .4), 3 if u < .5 else 2)
+    s.blit(ov, (0, 0))
+    ov = pygame.Surface((W, 240), pygame.SRCALPHA)
+    flick = .5 + .5 * math.sin(t * 9)
+    if realm == 0 and imp > 0:
+        for i in range(18):                                                  # grass bursts up around the impact
+            bx = gx + (i - 8.5) * 15 + ((i * 7) % 5 - 2)
+            hh = (9 + (i * 7) % 13) * g * (1.1 - abs(i - 8.5) / 14)
+            if hh > 1:
+                sway = math.sin(t * 2 + i) * 2
+                rd.polygon(s, (52, 120, 56), [(bx - 3, gy + 3), (bx + sway, gy + 3 - hh), (bx + 3, gy + 3)])
+                rd.line(s, (130, 205, 90), (bx, gy + 2), (bx + sway, gy + 3 - hh))
+        for i in range(8):                                                   # vines climb toward the shard
+            side = i % 2 * 2 - 1
+            x0 = gx + side * (12 + (i // 2) * 20)
+            n = int(11 * g)
+            pts = []
+            for j in range(n + 1):
+                u = j / 10
+                pts.append((x0 - side * u * (x0 - gx) * .7 + math.sin(u * 5 + i * 1.3 + t * 1.5) * 6, gy - u * (52 + (i % 3) * 14)))
+            if len(pts) > 1:
+                rd.lines(s, (36, 96, 48), False, pts, 4)
+                rd.lines(s, (92, 170, 70), False, pts, 2)
+                for px, py in pts[2::2]:
+                    d = 1 if int(px) % 2 else -1
+                    rd.polygon(s, (110, 200, 84), [(px, py), (px + 8 * d, py - 5), (px + 3 * d, py + 3)])
+                    rd.line(s, (190, 240, 140), (px, py), (px + 6 * d, py - 3))
+    elif realm == 1 and imp > 0:
+        for rk, (ox, hmax, w, lean) in enumerate(((0, 112, 30, 6), (-66, 78, 22, -7), (70, 88, 24, 8), (-34, 52, 16, 4), (38, 48, 15, -4))):
+            h = hmax * min(1.0, imp * 1.5 - rk * .06) ** .6 if imp * 1.5 > rk * .06 else 0
+            if h > 2:                                                        # basalt spires punching out of the ground
+                x = gx + ox
+                tip = (x + lean, gy - h)
+                rd.polygon(s, (40, 24, 30), [(x - w, gy), (x - w * .55, gy - h * .68), tip, (x + w * .6, gy - h * .55), (x + w, gy)])
+                rd.polygon(s, (92, 58, 54), [(x - w, gy), (x - w * .55, gy - h * .68), tip, (x - 2, gy - h * .45), (x - 3, gy)])
+                rd.line(s, (150, 96, 70), (x - w * .55, gy - h * .68), tip)
+                rd.line(s, (255, int(100 + 60 * flick), 30), (x - w, gy), (x + w, gy), 2)
+                rd.line(s, (255, 150, 50), (x + 2, gy - h * .1), (x + lean * .4, gy - h * .5))
+        ext = g ** .8
+        for i in range(9):                                                   # glowing fissures spreading across the ground
+            a = i * 2 * math.pi / 9 + .35
+            dx, dy = math.cos(a), math.sin(a) * .26
+            pts = []
+            for j in range(9):
+                u = j / 8 * ext
+                off = ((i * 13 + j * 7) % 5 - 2) * 2.2 * (j > 0)
+                pts.append((gx + dx * 165 * u - dy * off, gy + dy * 165 * u + dx * off * .3))
+            rd.lines(s, (28, 10, 12), False, pts, 8)
+            rd.lines(s, (255, 96, 28), False, pts, 5)
+            rd.lines(s, (255, 214, 110) if flick > .4 else (255, 170, 70), False, pts, 2)
+        st = min(1.0, imp * 2)
+        for i in range(34):                                                  # a lava fountain
+            u = (imp * 1.3 + i / 34 + (i % 3) * .11) % 1
+            hh = (70 + (i * 11) % 7 * 12) * st
+            x = gx + (((i * 37) % 11) - 5) * 9 * u * (.5 + st * .5)
+            y = gy - 4 * hh * u * (1 - u)
+            rd.rect(s, (255, 235, 150) if i % 5 == 0 else (255, 120 + (i % 4) * 25, 30), (int(x), int(y), 3 if i % 3 else 2, 3 if i % 3 else 2))
+        for i in range(14):                                                  # dark smoke curling up
+            u = (t * .22 + i * .0718) % 1
+            r_ = int(10 + u * 18)
+            ov.blit(soft_circle(r_, (46, 34, 44), int(120 * (1 - u))), (int(gx + math.sin(t + i * 1.7) * 16 * u * 2) - r_, int(gy - 70 - u * 95) - r_))
+    elif realm == 2 and imp > 0:
+        fr = 150 * g
+        rd.ellipse(ov, (225, 245, 255, 90), (gx - fr, gy - fr * .2, fr * 2, fr * .4))      # frost creeping over the ground
+        rd.ellipse(ov, (255, 255, 255, 120), (gx - fr, gy - fr * .2, fr * 2, fr * .4), 2)
+        for i in range(10):
+            ang = i * 2.4
+            fx, fy = gx + math.cos(ang) * fr * (.3 + .7 * ((i * 7) % 10) / 10), gy + math.sin(ang) * fr * .17
+            rd.line(ov, (255, 255, 255, 150), (fx - 5, fy), (fx + 5, fy))
+            rd.line(ov, (255, 255, 255, 150), (fx - 3, fy - 2), (fx + 3, fy + 2))
+            rd.line(ov, (255, 255, 255, 150), (fx - 3, fy + 2), (fx + 3, fy - 2))
+        crystals = ((-118, 40, 11, -4), (-86, 58, 13, -3), (-54, 76, 14, -3), (-26, 92, 15, -2), (0, 108, 17, 0),
+                    (26, 90, 15, 2), (54, 74, 14, 3), (86, 56, 13, 3), (118, 38, 11, 4))
+        order = sorted(range(9), key=lambda i: -crystals[i][1])
+        for rk, i in enumerate(order):
+            ox, hmax, w, lean = crystals[i]
+            gi = min(1.0, max(0.0, imp * 1.4 - abs(ox) / 260)) ** .55
+            h = hmax * gi
+            if h < 3:
+                continue
+            x, b = gx + ox, gy + 2 - abs(ox) * .03
+            tip = (x + lean, b - h)
+            sh = (x - w, b - h * .6), (x + w, b - h * .6)
+            rd.polygon(s, (110, 160, 215), [(x - w, b), sh[0], tip, (x, b - h * .25), (x, b)])                # shaded facet
+            rd.polygon(s, (214, 240, 255), [(x + w, b), sh[1], tip, (x, b - h * .25), (x, b)])                # lit facet
+            rd.polygon(s, (255, 255, 255), [(x + w * .35, b - 2), (x + w * .55, b - h * .55), tip, (x + w * .15, b - h * .5)])
+            rd.lines(s, (70, 118, 190), True, [(x - w, b), sh[0], tip, sh[1], (x + w, b)], 1)
+            rd.line(s, (160, 205, 245), (x, b - h * .25), tip)
+            if gi >= 1 and int(t * 3 + i) % 4 == 0:                           # a glint travels the tips
+                rd.line(s, (255, 255, 255), (tip[0] - 5, tip[1]), (tip[0] + 5, tip[1]))
+                rd.line(s, (255, 255, 255), (tip[0], tip[1] - 5), (tip[0], tip[1] + 5))
+        for i in range(16):                                                  # a cold mist rolls out along the ground
+            u = (t * .12 + i * .0625) % 1
+            r_ = int(14 + u * 12)
+            ov.blit(soft_circle(r_, (225, 242, 255), int(70 * (1 - abs(u - .5) * 2))), (int(gx - 170 + u * 340) - r_, int(gy - 6 + math.sin(i * 2.1) * 5) - r_))
+    cols = (((120, 200, 90), (60, 130, 60), (200, 245, 150)), ((70, 44, 44), (255, 140, 50), (255, 220, 120)),
+            ((235, 248, 255), (150, 200, 240), (255, 255, 255)))[realm]
+    for i in range(24):                                                      # debris flung out of the impact
+        if imp <= 0 or imp > 1.4:
+            break
+        ang = -math.pi * (.1 + .8 * ((i * 7) % 24) / 23)
+        v = 90 + ((i * 13) % 9) * 17
+        px, py = gx + math.cos(ang) * v * imp * 1.25, gy + math.sin(ang) * v * imp + 330 * imp * imp * .5
+        if py < gy + 4:
+            sz = 2 + i % 3
+            col = cols[i % 3]
+            if realm == 2:
+                rd.polygon(s, col, [(px, py - sz - 1), (px + sz, py + 1), (px - sz, py + 1)])
+            else:
+                rd.rect(s, col, (int(px), int(py), sz, sz))
+    sy = -30 + (gy - 8 + 30) * k if imp <= 0 else (gy - 8) - (gy - 8 - 166) * g
+    if imp <= 0:                                                             # the streak
+        rd.polygon(ov, (*light, 110), [(gx - 6, sy), (gx + 6, sy), (gx, sy - 220)])
+        rd.polygon(ov, (255, 255, 255, 190), [(gx - 2, sy), (gx + 2, sy), (gx, sy - 140)])
+    else:
+        bob = math.sin(t * 3) * 3 * g
+        sy += bob
+    for r_, a in ((38, 28), (27, 46), (18, 70)):                             # glow around the shard
+        rd.circle(ov, (*core, a), (gx, int(sy)), r_)
+    s.blit(ov, (0, 0))
+    draw_shard(s, gx, sy, realm, True, 26)
+    if 0 < imp < .25:
+        fl = pygame.Surface((W, 240), pygame.SRCALPHA)
+        fl.fill((255, 255, 255, int(190 * (1 - imp / .25))))
+        s.blit(fl, (0, 0))
+
+
 def draw_intro(s, t, line, lt, hero):
     """Storyboard for the opening: the Monarch's rage, the shards landing in each realm, and the one who stood unfazed."""
     cx = 320
@@ -3812,41 +4114,7 @@ def draw_intro(s, t, line, lt, hero):
     realm = (int(lt / 2.4) % 3) if line == 3 else 0
     scene_bg(s, realm, t)
     if line == 3:                                                           # a shard lands in each realm
-        vt = lt % 2.4
-        gx, gy = cx, 178
-        k = min(1, vt / .7)
-        g = max(0, min(1, (vt - .7) / 1.2))
-        if realm == 0:                                                      # vines coil around it
-            for i in range(9):
-                pts = [(gx + math.sin(j * .7 + i * 1.3) * (10 + j * 2.5) * (i % 2 * 2 - 1), gy + 40 - j * 11 * g) for j in range(int(9 * g) + 1)]
-                if len(pts) > 1:
-                    pygame.draw.lines(s, (46, 110, 52), False, pts, 3)
-                    pygame.draw.lines(s, (110, 180, 76), False, pts, 1)
-                    for px, py in pts[1::2]:
-                        pygame.draw.polygon(s, (90, 170, 70), [(px, py), (px + 6, py - 4), (px + 2, py + 2)])
-        elif realm == 1:                                                    # a volcano swells behind it
-            h = 150 * g
-            if h > 4:
-                pygame.draw.polygon(s, (58, 34, 40), [(gx - 110, 228), (gx - 14, 228 - h), (gx + 14, 228 - h), (gx + 110, 228)])
-                pygame.draw.polygon(s, (255, 120, 40), [(gx - 14, 228 - h), (gx + 14, 228 - h), (gx + 6, 228 - h + 10), (gx - 6, 228 - h + 10)])
-                for i in range(6):
-                    pygame.draw.line(s, (255, 150, 50), (gx - 6 + i * 3, 228 - h + 10), (gx - 40 + i * 16, 228 - h * .35), 2)
-                draw_vapor(s, gx, 228 - h, 20, t, .5, 80)
-        else:                                                               # icicles and frost crystallise around it
-            for i in range(13):
-                x, h = gx - 130 + i * 21, (30 + (i * 17) % 44) * g
-                pygame.draw.polygon(s, (190, 226, 255), [(x - 7, 232), (x, 232 - h), (x + 7, 232)])
-                pygame.draw.line(s, (245, 252, 255), (x, 232 - h), (x - 1, 226))
-            for i in range(20):
-                s.fill((240, 250, 255), (int(gx - 120 + (i * 41 + t * 20) % 240), int(120 + (i * 29 + t * 25) % 100), 2, 2))
-        sy = -20 + (gy - 18 + 20) * k
-        if k < 1:
-            pygame.draw.line(s, SHARD_COLORS[realm], (gx, sy - 60 * k), (gx, sy), 3)
-        else:
-            ring = int((vt - .7) * 140)
-            if 0 < ring < 130:
-                pygame.draw.circle(s, SHARD_COLORS[realm], (gx, gy + 14), ring, 2)
-        draw_shard(s, gx, sy + math.sin(t * 3) * (k >= 1) * 3, realm, True, 26)
+        shard_impact(s, realm, lt % 2.4, t)
     elif line == 4:                                                         # creatures fall into a rage
         veil = pygame.Surface((W, 240), pygame.SRCALPHA)
         veil.fill((50, 0, 10, 110))
@@ -4364,6 +4632,9 @@ class Battle:
         e.fade = 0.4
         if e.boss:
             e.fade, e.cast, e.mode, e.ice = 0.9, None, None, 0.0
+            if e.d.get("art") in BOSS_DEATH:
+                e.fade = BOSS_DEATH[e.d["art"]]
+                self.shake = max(self.shake, .3)
         if e.boss and not e.boss.get("minor"):
             self.say(e.boss["death"])
         if e.boss and "jewel" in e.boss and e.boss["jewel"] not in self.taken:
@@ -4706,6 +4977,10 @@ class Battle:
                 img = enemy_sprite(e.kind, e.scale, e.flash > 0, e.hp > 0 and (e.lunge > 0 or e.timer > e.delay - .35))
             w = img.get_width() * (0.72 if e.boss and not e.boss.get("minor") else 0.85 if e.boss else 1)
             pygame.draw.ellipse(s, shade(REGIONS[self.region][3], -62), (x - w * 0.45, y - 5, w * 0.9, 10))
+            art = e.d.get("art")
+            if e.hp <= 0 and e.boss and art in BOSS_DEATH:
+                draw_boss_death(s, art, img, x, y + 4, 1 - min(1.0, e.fade / BOSS_DEATH[art]), self.t, e.phase)
+                continue
             if e.hp <= 0 and int(e.fade * 20) % 2:
                 continue
             bob = 0 if e.frozen > 0 or e.boss else int(math.sin(self.t * 4 + e.x) * 1.5)
@@ -4844,6 +5119,16 @@ FIXED_KEYS = "u1234567"    # unequip and the number keys keep their jobs
 NUMBER_KEYS = [pygame.K_1, pygame.K_2, pygame.K_3, pygame.K_4, pygame.K_5, pygame.K_6, pygame.K_7]
 
 
+def make_logo():
+    """The Shellbound logo, drawn with primitives (no image decoding, so it works in the browser build)."""
+    w, h = 279, 152
+    s = pygame.Surface((w, h), pygame.SRCALPHA)
+    pygame.draw.circle(s, (72, 224, 176), (w // 2, h), 139)             # dome, flat edge at the bottom
+    pygame.draw.circle(s, (0, 0, 0, 0), (100, h), 62)                   # two overlapping cut-outs make a cloud
+    pygame.draw.circle(s, (0, 0, 0, 0), (170, h - 24), 40)
+    return pygame.transform.smoothscale(s, (28, max(1, round(28 * h / w))))
+
+
 class Game:
     def __init__(self, screen):
         self.ui = UI(screen)
@@ -4878,6 +5163,7 @@ class Game:
         self.binding, self.controls = None, False
         self.show_armor = False
         self.toasts, self.toast_t, self.achv_t, self.achv_open = [], 0.0, 0.0, False
+        self.editing, self.edit_look = False, None
         self.claim_hold = 0.0
         self.auto, self.auto_t = False, 0.0       # replay the level after every win or loss
         self.binds = dict(DEFAULT_BINDS)
@@ -5016,8 +5302,9 @@ class Game:
                 h.achv.add(aid)
                 kind, n = reward
                 if kind == "gear":
-                    for item in admin_gear().values():
-                        h.give(item)
+                    for slot, item in admin_gear().items():
+                        if slot != "relic":                 # the Triune Crown stays the best relic
+                            h.give(item)
                 elif kind == "points":
                     h.points += n
                 elif kind == "skill":
@@ -5179,15 +5466,7 @@ class Game:
         self.admin = False
         link = pygame.Rect(6, 337, 160, 16)
         hot = link.collidepoint(ui.mouse)
-        logo = _cache.get("logo")
-        if logo is None:
-            import base64, io
-            raw = pygame.image.load(io.BytesIO(base64.b64decode(LOGO_PNG)), "logo.png")
-            try:
-                raw = raw.convert_alpha()
-            except pygame.error:
-                pass
-            logo = _cache["logo"] = pygame.transform.smoothscale(raw, (28, max(1, round(28 * raw.get_height() / raw.get_width()))))
+        logo = _cache.get("logo") or _cache.setdefault("logo", make_logo())
         ui.s.blit(logo, (8, 351 - logo.get_height()))
         ui.text("Shellbound Studio", (40, 339), (255, 235, 170) if hot else (190, 180, 215), 14)
         if hot:
@@ -5224,21 +5503,22 @@ class Game:
         ui.text("WHO SEEKS THE CROWN?", (320, 24), (255, 220, 120), 30, "center")
         ui.panel((10, 44, 184, 266))
         bare = {s: None for s in SLOTS}
-        show = bare
-        if self.show_armor:       # preview how the favourite colour looks on gear
+        show = dict(h.gear) if self.editing else bare
+        if self.show_armor and not self.editing:       # preview how the favourite colour looks on gear
             show = {**bare, **{s: {"slot": s, "kind": k, "ilvl": 4, "rarity": 1}
                     for s, k in (("weapon", "Sword"), ("shield", "Kite Shield"), ("chest", "Mail"),
                                  ("gloves", "Gloves"), ("orb", "Orb"))}}
         img = hero_sprite(h.look, show, 6)
         ui.s.blit(img, img.get_rect(center=(102, 144)))
-        ui.text("with gear" if self.show_armor else "starting out", (102, 241), (160, 150, 185), anchor="center")
+        ui.text("as equipped" if self.editing else "with gear" if self.show_armor else "starting out", (102, 241), (160, 150, 185), anchor="center")
         switch = pygame.Rect(18, 258, 168, 42)
-        hot = ui.over(switch)
-        ui.panel(switch, (62, 48, 88) if hot else (44, 34, 66))
-        ui.text("Show armor", (28, 273), (255, 220, 120))
-        track = pygame.Rect(132, 269, 44, 20)
-        pygame.draw.rect(ui.s, (80, 170, 100) if self.show_armor else (90, 82, 110), track, border_radius=10)
-        pygame.draw.circle(ui.s, (245, 240, 230), (track.right - 10 if self.show_armor else track.x + 10, track.centery), 8)
+        hot = ui.over(switch) and not self.editing
+        if not self.editing:
+            ui.panel(switch, (62, 48, 88) if hot else (44, 34, 66))
+            ui.text("Show armor", (28, 273), (255, 220, 120))
+            track = pygame.Rect(132, 269, 44, 20)
+            pygame.draw.rect(ui.s, (80, 170, 100) if self.show_armor else (90, 82, 110), track, border_radius=10)
+            pygame.draw.circle(ui.s, (245, 240, 230), (track.right - 10 if self.show_armor else track.x + 10, track.centery), 8)
         if hot and ui.click:
             self.show_armor = not self.show_armor
         for i, (name, opts) in enumerate(LOOK_OPTIONS.items()):
@@ -5261,11 +5541,23 @@ class Game:
                     h.look[name] = (h.look[name] + step) % len(opts)
         if ui.button((150, 320, 130, 26), "Randomize [R]") or pygame.K_r in keys:
             h.look = {k: random.randrange(len(v) - (0 if self.beaten else v[-1][1] == RAINBOW)) for k, v in LOOK_OPTIONS.items()}
-        if ui.button((10, 320, 100, 26), "< Back"):
+        back = ui.button((10, 320, 100, 26), "< Back")
+        if back and self.editing:
+            h.look = self.edit_look                         # cancel: keep the old look
+            self.editing = False
+            self.go("play")
+            return
+        if back:
             self.draft = dict(h.look)                       # keep the design for the title screen and next time
             if not self.saved and not self.admin:
                 Storage.write({"draft": self.draft, **({"beaten": True} if self.beaten else {})})
             self.go("title")
+            return
+        if self.editing:
+            if ui.button((360, 320, 130, 26), "Done [Enter]") or pygame.K_RETURN in keys:
+                self.editing = False
+                self.go("play")
+                self.save()
             return
         if ui.button((360, 320, 130, 26), "Begin [Enter]") or pygame.K_RETURN in keys:
             self.draft = None
@@ -5720,8 +6012,6 @@ class Game:
                 self.save()
         if ui.down and ui.over(track.inflate(0, 16)):
             self.brightness = round(0.6 + max(0, min(1, (ui.mouse[0] - track.x) / track.w)) * 0.8, 2)
-        armed = self.confirm == "reset"
-        click = ui.click
         if ui.button((170, 118, 140, 28), "Save & Exit"):
             self.save()
             if self.save_note.startswith("SAVE FAILED"):       # stay put rather than lose progress silently
@@ -5732,19 +6022,15 @@ class Game:
                 self.set_auto(False)
                 self.go("title")
                 return
-        if ui.button((330, 118, 140, 28), "Really erase?" if armed else "Reset Game"):
-            if armed:
-                self.reset_game()
-            else:
-                self.confirm = "reset"
-                self.say("This erases your hero for good. Click again to confirm.", 3.0)
-        elif click and armed:
-            self.confirm = None
-        if ui.button((170, 154, 140, 22), "Controls"):
+        if ui.button((330, 118, 140, 28), "Change Character"):
+            self.editing, self.edit_look = True, dict(self.hero.look)
+            self.go("create")
+            return
+        if ui.button((170, 152, 140, 28), "Controls"):
             self.controls = True
-        if ui.button((330, 154, 140, 22), "Achievements"):
+        if ui.button((330, 152, 140, 28), "Achievements"):
             self.achv_open = True
-        ui.text(self.save_note, (320, 184), (140, 220, 160), 15, "center")
+        ui.text(self.save_note, (320, 190), (140, 220, 160), 15, "center")
 
     def skill_view(self):
         """Full-height overlay with a pannable tree: drag with the mouse or use the arrow keys."""
@@ -6024,7 +6310,7 @@ class Game:
             self.set_auto(0 if self.auto == 1 else 1)           # retry on, then off
         if self.binds["next"] in keys:
             self.set_auto(0 if self.auto == 2 else 2)           # next on, then off
-        if self.binds["achv"] in keys and self.state == "play" and not self.battle:
+        if self.binds["achv"] in keys and self.state == "play":
             if self.achv_open and self.tab == "settings":
                 self.achv_open = False
                 self.open_tab(getattr(self, "achv_prev", "map"))       # press again: back where you were
