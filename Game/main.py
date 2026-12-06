@@ -353,6 +353,7 @@ SKILLS = {  # id: (name, short label, branch, cost/tier, position, needs, effect
 }
 CARD_W = 300
 STORY_TIME = 4.5          # seconds a location's story stays up at battle start
+KONAMI = [pygame.K_UP, pygame.K_UP, pygame.K_DOWN, pygame.K_DOWN, pygame.K_LEFT, pygame.K_RIGHT, pygame.K_LEFT, pygame.K_RIGHT, pygame.K_b, pygame.K_a]
 ADMIN_CODE = "turtle"     # typed on the title screen
 VERDICT_RATIO = 2.2       # a gain or loss this many times the other decides an item comparison
 FORGE_FIRST = [("items", "chest", "5 Chestplates"), ("orb", None, "A Dim Orb")]
@@ -398,12 +399,15 @@ NODES = [
     ('Frozen Court', 2, (1524, 120), 203, 19, 17, [['snow', 'witch', 'wisp', '+poison', '+burn'], ['queen:rimed', 'witch:poison', 'wisp:burn']]),
     ('Starlit Stair', 3, (1705, 120), 186, 20, 18, [['knight', 'seraph'], ['knight', 'seraph', 'knight', '+burn'], ['knight', 'knight', 'seraph', 'seraph', '+burn']]),
     ('The Sky Throne', 3, (1835, 85), 200, 22, 19, [['warden_thorn'], ['warden_ember'], ['warden_frost'], ['monarch', 'guard_thorn', 'guard_ember', 'guard_frost']]),
+    ('The Black Hole', 3, (2000, 112), 0, 22, 20, [['slime']]),   # the post-game hub; never fought as a normal level
 ]
+HOLE_NODE = 21
 SHARD_NODES = {5: 0, 12: 1, 18: 2}   # node id -> crown shard
 SHARD_COLORS = [(80, 220, 120), (240, 90, 60), (110, 180, 255)]
 FINAL_NODE = 20
 FIRST_SKY = 19                  # the first location of the Ascension
-MAP_W = 1950
+MAP_W = 2070            # the map's real width (the black hole sits past the Sky Throne)
+BASE_W = 1950           # the original width: scatter and starfields keep using it so the old map doesn't change
 RAINBOW = (1, 2, 3)      # marks the colour that cycles; only offered once the game has been beaten
 
 
@@ -421,19 +425,20 @@ LOOK_OPTIONS = {  # label: list of (name, colour); first six fill the left colum
     "Eyes": [("Dark", None), ("Brown", (150, 85, 35)), ("Blue", (50, 120, 240)), ("Green", (30, 165, 75)),
              ("Amber", (240, 160, 20)), ("Violet", (160, 70, 220)), ("Red", (230, 40, 50))],
     "Hat": [(n, None) for n in ("None", "Cap", "Hood", "Wizard", "Straw", "Bandana", "Horned Helm", "Circlet",
-                                "Top Hat", "Flower")],
+                                "Top Hat", "Flower", "Leafy Afro", "Feather", "Cosmic Hood")],
     "Hat Color": [("Red", (190, 55, 60)), ("Green", (65, 140, 75)), ("Blue", (60, 95, 180)),
                   ("Purple", (125, 70, 160)), ("Black", (50, 45, 60)), ("Tan", (200, 170, 105)),
                   ("White", (225, 220, 215)), ("Pink", (225, 110, 160)), ("Gold", (230, 185, 55))],
     "Shirt": [("Red", (170, 55, 60)), ("Green", (70, 130, 80)), ("Blue", (65, 100, 175)),
               ("Purple", (120, 75, 150)), ("White", (215, 210, 200)), ("Black", (60, 55, 70)),
-              ("Orange", (215, 120, 45)), ("Teal", (45, 135, 135)), ("Pink", (215, 105, 150)), ("Yellow", (220, 185, 60))],
+              ("Orange", (215, 120, 45)), ("Teal", (45, 135, 135)), ("Pink", (215, 105, 150)), ("Yellow", (220, 185, 60)),
+              ("Fur Coat", (238, 236, 232))],
     "Pants": [("Brown", (105, 75, 50)), ("Gray", (100, 100, 115)), ("Blue", (50, 70, 125)),
               ("Black", (45, 40, 52)), ("Green", (65, 95, 60)), ("Tan", (170, 145, 100)),
               ("Red", (130, 45, 50)), ("Purple", (90, 60, 120)), ("White", (200, 196, 188))],
     "Boots": [("Leather", (80, 52, 40)), ("Black", (42, 36, 46)), ("Tan", (165, 125, 80)), ("Red", (145, 45, 45)),
               ("Blue", (50, 75, 140)), ("Gray", (125, 125, 140)), ("Gold", (200, 155, 50))],
-    "Accessory": [(n, None) for n in ("None", "Cape", "Scarf", "Backpack")],
+    "Accessory": [(n, None) for n in ("None", "Cape", "Scarf", "Backpack", "Volcano Pack", "Ice Scarf", "Cosmic Cape")],
     "Accessory Color": [("Red", (190, 50, 60)), ("Blue", (55, 90, 180)), ("Green", (55, 130, 75)),
                         ("Purple", (115, 60, 155)), ("Black", (48, 42, 58)), ("White", (225, 222, 218)),
                         ("Gold", (225, 175, 50)), ("Pink", (230, 105, 165)), ("Brown", (130, 88, 52))],
@@ -441,6 +446,42 @@ LOOK_OPTIONS = {  # label: list of (name, colour); first six fill the left colum
                  ("Purple", (190, 90, 255)), ("Gold", (255, 205, 55)), ("Pink", (255, 115, 190)), ("Cyan", (70, 235, 235)),
                  ("Orange", (255, 140, 40)), ("White", (240, 245, 255)), ("Rainbow", RAINBOW)],
 }
+COSMETIC_LOCK = {  # (option, name): earned? Boss looks come from defeating that boss; the rest are secrets found on the map.
+    ("Hat", "Leafy Afro"): lambda h: 5 in h.cleared, ("Accessory", "Volcano Pack"): lambda h: 12 in h.cleared,
+    ("Accessory", "Ice Scarf"): lambda h: 18 in h.cleared, ("Accessory", "Cosmic Cape"): lambda h: FINAL_NODE in h.cleared,
+    ("Hat", "Cosmic Hood"): lambda h: FINAL_NODE in h.cleared, ("Hat", "Feather"): lambda h: "feather" in h.seen,
+    ("Shirt", "Fur Coat"): lambda h: "furcoat" in h.seen,
+}
+BOSS_LOOKS = ("Leafy Afro", "Volcano Pack", "Ice Scarf", "Cosmic Cape", "Cosmic Hood")
+TRAINER_TIPS = ["Retreat and come back stronger. Nobody is keeping score.", "The Forge rewards patience. Keep hammering.",
+                "A skill hidden behind a lock appears once you learn the one beside it.", "Your shield refills every wave. Guard skills do the healing now.",
+                "Dodge builds can ignore half a boss's routine.", "Percent bonuses scale with your totals. Compare before you scrap.",
+                "Divinity makes loot better, not only more common.", "Auto next saves clicks, not lives. Keep an eye on it.",
+                "Poison and burn ignore armor. A shield soaks them."]
+TRAINER_HINTS = {"rabbitfoot": "Rabbits are fast, but a little luck rubs off on whoever catches one.",
+                 "feather": "The birds up north dropped something once. A feather, I think.",
+                 "furcoat": "Frostveil wolves get lonely. Maybe howl back at them.",
+                 "dummy": "I have pounded on those dummies for years. Try about twenty hits.",
+                 "bell": "That chapel bell hasn't rung since the ash began to fall."}
+
+
+def look_ok(hero, name, j, opt, beaten):
+    if opt[1] == RAINBOW and not beaten:
+        return False
+    cond = COSMETIC_LOCK.get((name, opt[0]))
+    return cond is None or bool(cond(hero))
+
+
+def rabbit_foot():
+    return {"uid": random.getrandbits(40), "slot": "relic", "kind": "Foot", "ilvl": 4, "rarity": 2, "special": True,
+            "name": "Rabbit's Foot", "stats": {"divinity": stat_value("divinity", 4, RARITIES[2][2], .9)}}
+
+
+def nes_ring():
+    return {"uid": random.getrandbits(40), "slot": "ring", "kind": "Controller", "ilvl": 1, "rarity": 0, "special": True,
+            "name": "NES Controller Ring", "stats": {"agility": 1}}
+
+
 def place_text(n, hero=None):
     text = PLACES[n]
     if n == 15 and hero is not None and hero.look.get("Hat", 0):      # easter egg: a hat is on the line
@@ -508,6 +549,7 @@ PLACES = [  # one entry per map location, shown in its panel and as a battle beg
     "Ice reaches from the earth for the frozen shard. Skate away, or bring a nice coat.",
     "A solid vapor lines the way up to the palace. Nothing but emptiness exists below.",
     "Higher than any mortal has ever reached the Hollow Monarch sits on his throne, awaiting his begotten shards.",
+    "Where the sky ends, something older begins. Come and go as you please.",
 ]
 LORE = {  # one line per enemy, shown when you hover it
     "slime": "Harmless puddles before the green light.", "shroom": "Still delicious on pizza.",
@@ -532,6 +574,43 @@ LORE = {  # one line per enemy, shown when you hover it
     "squire_thorn": "Formed from the essence of nature itself.", "squire_ember": "Forged by the concept of heat.",
     "squire_frost": "Crystalized from the absence of heat.",
 }
+DEEP_LORE = {  # unlocked after enough kills; first drafts inferred from the one-liners above, ready to be rewritten
+    "slime": "Born where the Verdant Shard's light pooled in the grass. They only want to be warm, and to be left alone.",
+    "shroom": "Spore Caps drink the shard's glow through their roots. Their taste is famous. So is the headache after.",
+    "wolf": "Pack Wolves ruled the March long before the shard fell. The rage hunts with them now, and they have forgotten how to be tamed.",
+    "spider": "Thicket Spiders spin until half the forest wears their work. They only bite when the knitting is interrupted.",
+    "boar": "Bristle Boars charge anything that moves. Each carries a small meerkat that seems to know exactly where to point.",
+    "shaman": "Bog Shamans brew steaming tea to mend their kin. The recipe is a secret. The aftertaste is not.",
+    "ogre": "Ogre Brutes once guarded the bridge for tolls. Since the shard fell they have tried to eat it, and have been angrier ever since.",
+    "treant": "Gnarled Treants have stood in the March for centuries. They despise squirrels and are said to love nothing else.",
+    "thornlord": "A sapling grew where the first shard landed, and the Verdant Shard answered it. Somewhere inside, it still remembers being small.",
+    "magma": "A glop of living stone from the geysers of Cinder Pass. It cools, forgets itself, and boils over again.",
+    "imp": "Imps lure travelers toward the lava with laughter. The joke rarely ends well for the traveler.",
+    "scorpion": "The wastes' scorpions bury themselves in the ash and wait for warm footsteps. Their tails are sharper than they look.",
+    "hound": "Ash Hounds burn day and night and never learned to stop, drop or roll. Only the cold of Frostveil frightens them.",
+    "cultist": "The Ash Chapel's congregation looked once upon the Ember Shard and spoke in tongues. The bell has not rung since.",
+    "golem": "Basalt Golems stand so still that travelers mistake them for boulders. They would rather you kept doing so.",
+    "tyrant": "A volcano on legs, stoked by the Ember Shard. Smoke is how he says hello, and why he dislikes smoke-free buildings.",
+    "crystal": "Crystal Sentinels grew in Frostveil's glass lakes. They are jealous of anything that shines brighter than they do.",
+    "snow": "Sly, cunning, a trickster of the white road, or so the stories say. In truth it is simply a fox, which is plenty cunning.",
+    "wisp": "Frost Wisps are flame and ice at once. Nobody has finished arguing over which half is in charge.",
+    "beetle": "Frost Beetles shrug off blades. Some say their shells are harder than basalt golems. The golems disagree, quietly.",
+    "witch": "The witches of the Frozen Court wield arcane power far past human comprehension. A chill reaches your spine before any spell does.",
+    "yeti": "Yetis keep the Howling Peak taverns lively. A group favorite for drinks, and a poor choice for arm wrestling.",
+    "queen": "The Frost Queen is the Arctic Shard in person: see-through, regal and cold as an absence. She hates being looked through.",
+    "knight": "Ascended souls in impenetrable armor, walking the Starlit Stair. Nothing is left inside but the oath.",
+    "seraph": "A soul once at rest, now bringing life back to the ascended. Their song was a gift before the Monarch bent it into a leash.",
+    "monarch": "King of the Ascended Realm and a cosmic deity. He shattered his own crown out of boredom, and angers easily at anyone who is not.",
+    "guard_thorn": "A thorn plucked from the Warden's side. It carries the Warden's will and none of its patience.",
+    "guard_ember": "Ash from the Warden's back. It still smolders at the memory of the Ember Shard.",
+    "guard_frost": "A shattered piece of the Warden. Every fragment remembers being whole and wants to be again.",
+    "warden_thorn": "The Verdant Warden, formed from the essence of nature itself. The living will of the March, posted at the Sky Throne.",
+    "warden_ember": "The Ember Warden, forged by the concept of heat. It has no mind but the flame and no wish but more of it.",
+    "warden_frost": "The Frost Warden, crystallized from the absence of heat. The quiet that follows a fire going out.",
+    "squire_thorn": "A lesser echo of the Thorn Warden, shaped by nature and bound to the Monarch's will.",
+    "squire_ember": "A lesser echo of the Ember Warden. Hot-tempered, eager and not yet forged.",
+    "squire_frost": "A lesser echo of the Frost Warden. Cold, patient and not yet crystallized.",
+}
 ACHIEVEMENTS = [  # id, name, description, stat, goal, reward (points = attribute, skill = skill points, scrap = forge bar)
     ("first_win", "First Steps", "Win a battle.", "wins", 1, ("points", 2)),
     ("kills100", "Pest Control", "Defeat 100 enemies.", "kills", 100, ("points", 3)),
@@ -548,6 +627,8 @@ ACHIEVEMENTS = [  # id, name, description, stat, goal, reward (points = attribut
     ("recycler", "Recycler", "Scrap 50 items.", "scrapped", 50, ("scrap", 120)),
     ("forge10", "Forge Hand", "Claim 10 forge rewards.", "fills", 10, ("points", 3)),
     ("deaths", "Humble Pie", "Be defeated 10 times.", "deaths", 10, ("points", 2)),
+    ("dummy", "Sparring Partner", "Hit the Training Yard dummies 20 times.", "dummy_hits", 20, ("scrap", 25)),
+    ("bell", "Ringing Faith", "Ring the Ash Chapel bell.", "bell_rings", 1, ("scrap", 25)),
     ("close", "Close Call", "Win a battle with under 10% life left.", "close", 1, ("skill", 1)),
     ("auto", "Set and Forget", "Win 10 battles on auto replay.", "auto_wins", 10, ("points", 3)),
     ("swift", "Swift Justice", "With every other achievement earned, beat the Hollow Monarch in under 10 seconds of fighting.",
@@ -558,6 +639,7 @@ ACH_HINTS = {"first_win": "Get things going.", "kills100": "Keep it one hundred.
              "crown": "Three of a kind.", "trail": "Keep walking.", "ending": "Every tale ends.", "epic": "Luck of the draw.",
              "royal": "Better luck.", "recycler": "Waste not.", "forge10": "Hammer time.", "deaths": "Everyone dies every once in a while.",
              "close": "Edge death.", "auto": "Let it run.", "swift": "Make quick work of the Monarch."}
+HIDDEN_ACH = {"dummy", "bell"}          # secret: never shown (not even as a lock) until earned, and not needed for Swift Justice
 REWARD_NAMES = {"points": "attribute point", "skill": "skill point", "scrap": "scrap"}
 
 
@@ -857,6 +939,69 @@ def enemy_sprite(kind, scale, flash=False, atk=False):
     return _cache[key]
 
 
+LORE_KILLS, BOSS_LORE_KILLS = 100, 5          # kills before a creature's hidden lore opens (bosses need far fewer)
+
+
+def lore_goal(kind):
+    return BOSS_LORE_KILLS if ("boss" in ENEMIES[kind] or kind in BOSSES) else LORE_KILLS
+
+
+def bestiary_image(kind, size, t=0.0):
+    """A creature's sprite fitted into size x size (bosses use their layered models, drawn once and cached)."""
+    key = ("best", kind, size)
+    if key not in _cache:
+        art = ENEMIES[kind]["art"]
+        if art in BOSS_ART:
+            img = BOSS_ART[art][0](0.0, 0, 0, 1, 0, False)
+        else:
+            img = enemy_sprite(kind, 2)
+        box_ = img.get_bounding_rect()
+        img = img.subsurface(box_)
+        k = min(size / img.get_width(), size / img.get_height(), 4)
+        _cache[key] = pygame.transform.scale(img, (max(1, int(img.get_width() * k)), max(1, int(img.get_height() * k))))
+    return _cache[key]
+
+
+def silhouette(img):
+    """The creature's outline as a flat dark shape, for anything not yet defeated."""
+    out = img.copy()
+    out.fill((0, 0, 0, 255), special_flags=pygame.BLEND_RGBA_MULT)
+    out.fill((74, 64, 104, 0), special_flags=pygame.BLEND_RGB_ADD)
+    return out
+
+
+def scrollbar(s, x, y, h, first, shown, total):
+    """A skinny scroll bar: track plus a thumb sized to what is visible."""
+    if total <= shown:
+        return
+    pygame.draw.rect(s, (46, 38, 68), (x, y, 3, h))
+    th = max(10, int(h * shown / total))
+    ty = y + int((h - th) * first / max(1, total - shown))
+    pygame.draw.rect(s, (200, 180, 120), (x, ty, 3, th))
+
+
+COLLECTION = [  # (name, how to find it, earned?)  Add new secrets and unlockables here.
+    ("The Triune Crown", "Defeat the Hollow Monarch.", lambda h: "ending" in h.seen),
+    ("Rainbow colour", "Finish the game.", lambda h: "ending" in h.seen),
+    ("The Black Hole", "Defeat the Hollow Monarch.", lambda h: FINAL_NODE in h.cleared),
+    ("Prismatic gear", "Earn a very rare achievement.", lambda h: "swift" in h.achv),
+    ("Palace floor 10", "Climb to floor 10 of the Hollow Palace.", lambda h: h.counts.get("palace", 0) >= 10),
+    ("Palace floor 25", "Climb to floor 25 of the Hollow Palace.", lambda h: h.counts.get("palace", 0) >= 25),
+    ("Boss Rush clear", "Beat all seven bosses in a row.", lambda h: h.counts.get("rush_clears", 0) >= 1),
+    ("Timed Trial clear", "Defeat three wardens and the Monarch at once.", lambda h: h.counts.get("trial_clears", 0) >= 1),
+    ("Leafy Afro", "Defeat the Thorn Lord.", lambda h: 5 in h.cleared),
+    ("Volcano Pack", "Defeat the Ember Tyrant.", lambda h: 12 in h.cleared),
+    ("Ice Scarf", "Defeat the Frost Queen.", lambda h: 18 in h.cleared),
+    ("Cosmic Cape and Hood", "Defeat the Hollow Monarch.", lambda h: FINAL_NODE in h.cleared),
+    ("Feather Hat", "Something flies over the Verdant March.", lambda h: "feather" in h.seen),
+    ("Rabbit's Foot", "Something fast, with long ears.", lambda h: "rabbitfoot" in h.seen),
+    ("White Mink Coat", "Frostveil's wolves are lonely.", lambda h: "furcoat" in h.seen),
+    ("NES Controller Ring", "An old code, entered on the title screen.", lambda h: "nes" in h.seen),
+    ("Sparring Partner", "The Training Yard dummies have had enough.", lambda h: "dummy" in h.achv),
+    ("Ringing Faith", "The Ash Chapel has a bell.", lambda h: "bell" in h.achv),
+]
+
+
 def mod_icon(s, x, y, mod):
     """11x11 status badge centred on x, y."""
     c = MODS[mod][1]
@@ -897,6 +1042,7 @@ def hero_sprite(look, gear, scale, flash=False, shock=False):
     s = pygame.Surface((26, 28), pygame.SRCALPHA)
     fav, skin, boot = col["Favorite"], col["Skin"] or PAL["f"], col["Boots"]
     style, extra = (LOOK_OPTIONS[k][look[k]][0] for k in ("Hair Style", "Accessory"))
+    shirt_name = LOOK_OPTIONS["Shirt"][look["Shirt"]][0]
     cloth, tress = col["Accessory Color"], col["Hair"]
 
     def r(c, x, y, w=1, h=1):
@@ -910,6 +1056,14 @@ def hero_sprite(look, gear, scale, flash=False, shock=False):
         pygame.draw.polygon(s, cloth, [(8, 11), (17, 11), (15, 21), (9, 25), (1, 25), (3, 18), (6, 12)])
         pygame.draw.line(s, shade(cloth, 35), (6, 14), (3, 23))
         pygame.draw.line(s, shade(cloth, -40), (8, 20), (6, 24))
+    elif extra == "Cosmic Cape":           # his own cape: a night sky with stars and a little galaxy
+        pts = [(8, 11), (17, 11), (15, 21), (9, 25), (1, 25), (3, 18), (6, 12)]
+        pygame.draw.polygon(s, (22, 12, 40), pts)
+        pygame.draw.polygon(s, (96, 58, 140), pts, 1)
+        for i, (x, y) in enumerate(((6, 14), (5, 19), (3, 22), (7, 22), (4, 20), (2, 24), (9, 24), (6, 17))):
+            s.set_at((x, y), (255, 255, 255) if i % 2 else (200, 180, 255))
+        for x, y in ((4, 17), (5, 16), (3, 18)):
+            s.set_at((x, y), (150, 110, 220))
     for x in (9, 14):
         r(col["Pants"], x, 20, 3, 5)
         r(shade(col["Pants"], 22), x, 20, 1, 5)
@@ -951,9 +1105,32 @@ def hero_sprite(look, gear, scale, flash=False, shock=False):
         r(shade(col["Pants"], -35), x + 1, 22, 2, 1)
         r((45, 30, 25), x, 26, 4, 1)
         r((200, 170, 110), x + 2, 25, 1, 1)
+    if shirt_name == "Fur Coat" and not gear.get("chest"):      # a white mink coat
+        white, grey = (246, 246, 248), (200, 200, 210)
+        r(white, 8, 12, 10, 8)
+        r(white, 7, 11, 12, 2)
+        r(white, 7, 19, 12, 2)
+        r(white, 6, 13, 2, 4)
+        r(white, 18, 13, 2, 4)
+        r(white, 6, 16, 2, 2)
+        r(white, 18, 16, 2, 2)
+        r(shade(grey, -30), 12, 13, 1, 6)
+        for x, y in ((9, 13), (15, 14), (10, 16), (14, 17), (16, 15), (9, 19), (13, 19), (17, 20)):
+            r(grey, x, y)
     if gear.get("amulet"):
         r((240, 205, 90), 10, 11, 6, 1)
         r(fav, 12, 12, 2, 1)
+    if extra == "Volcano Pack":
+        rock, rock3 = (74, 52, 56), (48, 32, 40)
+        r(rock, 5, 13, 5, 7)
+        pygame.draw.polygon(s, rock3, [(5, 13), (6, 9), (9, 9), (10, 13)])
+        r((255, 150, 50), 6, 9, 3, 1)
+        r((255, 110, 40), 7, 10, 1, 3)
+        r((255, 110, 40), 9, 14, 1, 3)
+        r(shade(rock, 35), 5, 14, 1, 5)
+        s.set_at((7, 7), (255, 190, 70))
+        s.set_at((6, 6), (255, 120, 40))
+        s.set_at((8, 5), (150, 140, 150))
     if extra == "Backpack":
         r(cloth, 5, 12, 5, 8)
         r(shade(cloth, 35), 6, 13, 3, 1)
@@ -1039,6 +1216,37 @@ def hero_sprite(look, gear, scale, flash=False, shock=False):
         for dx, dy in ((0, -1), (0, 1), (-1, 0), (1, 0)):
             r(hc, 10 + dx, 5 + dy)
         r((255, 230, 90), 10, 5)
+    elif hat == "Leafy Afro":              # a puff of leaves in the Thorn Lord's greens
+        for (cx, cy, rad), col in (((11, 4, 5), (38, 78, 40)), ((7, 6, 3), (38, 78, 40)), ((15, 3, 3), (38, 78, 40)),
+                                   ((11, 3, 4), (52, 112, 54)), ((7, 5, 2), (52, 112, 54)), ((15, 2, 2), (52, 112, 54))):
+            pygame.draw.circle(s, col, (cx, cy), rad)
+        for x, y in ((9, 1), (12, 0), (14, 2), (7, 4), (11, 3)):
+            r((92, 160, 66), x, y)
+        s.set_at((13, 2), (255, 230, 90))
+        s.set_at((8, 3), (235, 140, 165))
+    elif hat == "Feather":                 # tucked behind the ear
+        pygame.draw.polygon(s, (190, 225, 245), [(12, 9), (7, 5), (8, 2), (11, 6)])
+        pygame.draw.line(s, (120, 190, 230), (12, 9), (8, 3))
+        s.set_at((8, 2), (80, 150, 210))
+    elif hat == "Cosmic Hood":             # the Monarch's purple hood with stars in it
+        hood = (62, 36, 98)
+        r(hood, 8, 3, 8, 3)
+        r(hood, 7, 5, 4, 7)
+        r((150, 110, 220), 8, 3, 8, 1)
+        r((40, 22, 66), 9, 6, 2, 5)
+        for x, y, c in ((10, 4, (255, 255, 255)), (8, 7, (200, 180, 255)), (9, 10, (255, 255, 255)), (7, 9, (200, 180, 255)), (14, 3, (255, 240, 190))):
+            s.set_at((x, y), c)
+    if extra == "Ice Scarf":
+        ice, white = (150, 210, 250), (225, 245, 255)
+        r(ice, 8, 11, 10, 2)
+        r(white, 10, 11, 5, 1)
+        r(ice, 6, 12, 3, 2)
+        r(ice, 4, 13, 3, 5)
+        r(white, 5, 13, 1, 4)
+        r((96, 150, 214), 4, 17, 3, 1)
+        s.set_at((4, 18), white)
+        s.set_at((6, 18), ice)
+        s.set_at((13, 10), white)
     if extra == "Scarf":
         r(cloth, 8, 11, 10, 2)
         r(shade(cloth, 35), 10, 11, 5, 1)
@@ -1163,6 +1371,13 @@ def item_icon(item, fav):
             d.line(s, fav, (5, 13), (12, 13), 2)
             if kind == "Gauntlets":
                 d.line(s, fav, (6, 9), (11, 9), 2)
+        elif slot == "ring" and kind == "Controller":       # the NES pad, worn as a ring
+            d.circle(s, (150, 150, 160), (9, 11), 6, 2)
+            d.rect(s, (200, 200, 206), (3, 1, 12, 7))
+            d.rect(s, (60, 60, 70), (4, 4, 5, 1))
+            d.rect(s, (60, 60, 70), (6, 2, 1, 5))
+            d.rect(s, (210, 50, 50), (10, 4, 2, 2))
+            d.rect(s, (210, 50, 50), (13, 4, 1, 2))
         elif slot == "ring":
             d.circle(s, m, (9, 11), 6, 2 if kind == "Band" else 3)
             if kind == "Loop":
@@ -1185,6 +1400,12 @@ def item_icon(item, fav):
                 d.polygon(s, m, [(2, 3), (8, 4), (13, 8), (16, 15), (12, 14), (8, 10), (3, 8)])
                 d.line(s, fav, (6, 5), (5, 9), 2)
                 d.line(s, fav, (12, 8), (9, 12), 2)
+            elif kind == "Foot":
+                d.ellipse(s, (235, 225, 210), (5, 7, 9, 10))
+                for tx, ty in ((5, 6), (8, 4), (11, 4), (14, 6)):
+                    d.circle(s, (235, 225, 210), (tx, ty + 1), 2)
+                d.rect(s, gold, (7, 1, 5, 3))
+                d.line(s, (255, 235, 150), (9, 0), (9, 1))
             elif kind == "Crown":
                 d.polygon(s, gold, [(2, 14), (1, 4), (5, 8), (9, 2), (13, 8), (17, 4), (16, 14)])
                 d.rect(s, (200, 150, 60), (2, 12, 15, 4))
@@ -1487,6 +1708,40 @@ def road_points(n):
     return _cache["road", n]
 
 
+def path_dir(n):
+    """Unit direction the road travels as it passes through node n (in and out blended)."""
+    d = pygame.Vector2(0, 0)
+    pts = road_points(n) if n else None
+    if pts and len(pts) > 6:
+        d += (pts[-1] - pts[-6]).normalize()
+    for m in range(n + 1, len(NODES)):
+        if NODES[m][5] == n and NODES[m][1] == NODES[n][1]:
+            nxt = road_points(m)
+            if nxt and len(nxt) > 6:
+                d += (nxt[6] - nxt[0]).normalize()
+            break
+    return d.normalize() if d.length() > .1 else pygame.Vector2(1, 0)
+
+
+def lava_wet(p):
+    return any(reg == 1 and p.distance_squared_to(w) < 13 * 13 for reg, pts in river_points() for w in pts)
+
+
+def lava_mask(n):
+    """Which points of road n cross the lava river: the road is drawn as stepping stones there, never as dirt."""
+    if ("lava", n) not in _cache:
+        _cache["lava", n] = [lava_wet(p) for p in road_points(n)]
+    return _cache["lava", n]
+
+
+def is_wet(x, y):
+    """Rivers, the lava and Glass Lake: places the critters will not walk."""
+    for reg, pts in river_points():
+        if any((x - w.x) ** 2 + (y - w.y) ** 2 < 14 * 14 for w in pts):
+            return True
+    return ((x - 1212) / 49) ** 2 + ((y - 138) / 26) ** 2 < 1
+
+
 def river_points():
     if "rivers" not in _cache:
         _cache["rivers"] = [(reg, spline(pts, 3.0)) for reg, pts in RIVERS]
@@ -1507,7 +1762,121 @@ LANDMARK_ART = {8: "slag", 9: 8, 10: "smelter", 11: 9, 12: 10, 13: 11, 14: 12, 1
                 19: "stair", 20: 16}     # which picture each map location uses
 
 
-def draw_landmark(s, n, x, y):
+def draw_hub_hole(s, x, y, t):
+    """Gargantua-style: a black shadow, a thin photon ring, the far side of the disk bent over and under it, and the near side streaking across."""
+    for r in range(92, 28, -8):
+        s.blit(soft_circle(r, (255, 140, 60) if r < 70 else (110, 90, 255), 9), (x - r, y - r))
+    rings, segs = 16, 40
+    near = []
+    for j in range(rings):
+        u = j / (rings - 1)
+        r = 22 + u * 40                                              # inner gas orbits faster than the outer
+        omega = 2.4 * (22 / r) ** 1.5
+        heat = 1 - u
+        base = (255, int(130 + 110 * heat), int(50 + 170 * heat * heat))
+        prev = None
+        for k in range(segs + 1):
+            a = k * math.tau / segs
+            ca, sa = math.cos(a), math.sin(a)
+            tex = .5 + .5 * math.sin(a * 3 - t * omega + j * .8) * math.sin(a * 5 + t * omega * .6 - j * .5)
+            beam = .55 + .45 * ca                                    # the side turning towards you is brighter
+            lum = max(.3, min(1, (.62 + .6 * tex) * (.6 + .4 * ca) * (1.3 - .4 * u)))
+            col = tuple(int(c * lum) for c in base)
+            flat = (x + ca * r, y + sa * r * .15)
+            if sa < 0:                                               # far side: the flat disk behind, plus its image bent over the top
+                th = math.pi + (ca * .5 + .5) * math.pi
+                R = 18 + u * 10
+                lens = (x + math.cos(th) * R * 1.4, y + math.sin(th) * R)
+                th2 = (ca * .5 + .5) * math.pi
+                R2 = 15 + u * 6
+                low = (x + math.cos(th2) * R2 * 1.35, y + math.sin(th2) * R2 * .9)
+                if prev and prev[0]:
+                    pygame.draw.line(s, col, prev[1], flat)
+                    pygame.draw.line(s, col, prev[2], lens)
+                    pygame.draw.line(s, tuple(int(c * .55) for c in col), prev[3], low)
+                prev = (True, flat, lens, low)
+            else:
+                if prev and not prev[0]:
+                    near.append((col, prev[1], flat))
+                prev = (False, flat, None, None)
+                near.append((col, flat, flat)) if k == 0 else None
+    pygame.draw.circle(s, (2, 1, 6), (x, y), 16)                        # the shadow
+    glow = 200 + int(math.sin(t * 2.2) * 40)
+    pygame.draw.circle(s, (glow, int(glow * .88), int(glow * .65)), (x, y), 17, 1)       # the photon ring
+    pygame.draw.circle(s, (255, 235, 200), (x, y), 18, 1)
+    for j in range(rings):                                              # near side of the disk, drawn over the shadow
+        u = j / (rings - 1)
+        r = 22 + u * 40
+        omega = 2.4 * (22 / r) ** 1.5
+        heat = 1 - u
+        base = (255, int(130 + 110 * heat), int(50 + 170 * heat * heat))
+        pts = []
+        for k in range(segs // 2 + 1):
+            a = k * math.pi / (segs // 2)
+            ca, sa = math.cos(a), math.sin(a)
+            tex = .5 + .5 * math.sin(a * 3 - t * omega + j * .8) * math.sin(a * 5 + t * omega * .6 - j * .5)
+            lum = max(.3, min(1, (.62 + .6 * tex) * (.6 + .4 * ca) * (1.3 - .4 * u)))
+            pts.append((x + ca * r, y + sa * r * .15, tuple(int(c * lum) for c in base)))
+        for p0, p1 in zip(pts, pts[1:]):
+            pygame.draw.line(s, p0[2], p0[:2], p1[:2])
+    for i in range(14):                                                                # matter spiralling in
+        q = (t * .22 + i / 14) % 1
+        r = 74 - q * 50
+        a = i * 1.7 + t * (1.0 + q * 3.5)
+        gx, gy = x + math.cos(a) * r, y + math.sin(a) * r * .18
+        if math.sin(a) > 0 or abs(gx - x) > 17:
+            s.fill((255, int(210 - 90 * q), int(120 - 60 * q)), (int(gx), int(gy), 2, 1))
+    k = (t * .2) % 1                                                                   # a slow lens flare sweeping the disk
+    if k < .3:
+        draw_twinkle(s, int(x - 62 + k / .3 * 124), y, int(6 * math.sin(k / .3 * math.pi)) + 1, (255, 245, 220))
+
+
+def oblique_gate(s, x, y, d, style):
+    """An arch standing across the road, seen at an angle: its two pillars straddle the path and the span runs obliquely over it."""
+    d = d or pygame.Vector2(1, 0)
+    n = pygame.Vector2(-d.y, d.x)
+    side = 1 if d.x >= 0 else -1
+    off = pygame.Vector2(n.x * 12 + side * 15, n.y * 7 + 2)      # foot of the far pillar relative to the node, mirrored for the near one
+    far, near = pygame.Vector2(x, y) - off, pygame.Vector2(x, y) + off
+    stone, edge, lit, glow = style["stone"], style["edge"], style["lit"], style.get("glow")
+    h = style.get("h", 36)
+    top = lambda p, hh: (p.x, p.y - hh)
+    # shadow under the span, then the far pillar, the arch, the near pillar
+    pygame.draw.ellipse(s, (0, 0, 0, 50) if s.get_flags() & pygame.SRCALPHA else edge, (x - 14, y - 2, 28, 8))
+    for p, w, hh in ((far, 6, h - 3), (near, 8, h)):
+        pygame.draw.rect(s, edge, (p.x - w // 2 - 1, p.y - hh - 1, w + 2, hh + 2))
+        pygame.draw.rect(s, stone, (p.x - w // 2, p.y - hh, w, hh))
+        pygame.draw.line(s, lit, (p.x - w // 2 + 1, p.y - hh + 1), (p.x - w // 2 + 1, p.y - 2))
+        if style.get("moss"):
+            for k in range(5):
+                s.fill((84, 150, 62), (p.x - w // 2 + (k * 3) % w, p.y - hh + 2 + k * 6, 3, 3))
+        if glow:
+            s.fill(glow, (p.x - 1, p.y - hh // 2, 2, 6))
+    a0, a1 = pygame.Vector2(top(far, h - 3)), pygame.Vector2(top(near, h))
+    for lw, col in ((9, edge), (6, stone), (2, lit)):
+        pts = [a0 + (a1 - a0) * u - pygame.Vector2(0, math.sin(u * math.pi) * 10) for u in [i / 12 for i in range(13)]]
+        pygame.draw.lines(s, col, False, pts, lw)
+    if style.get("moss"):
+        for u in (.2, .45, .7):                                    # vines hanging from the span
+            p = a0 + (a1 - a0) * u - pygame.Vector2(0, math.sin(u * math.pi) * 10)
+            pygame.draw.line(s, (70, 130, 55), p + (0, 3), p + (1, 11), 1)
+            s.fill((100, 170, 70), (int(p.x), int(p.y) + 10, 2, 2))
+    if style.get("icicles"):
+        for u in (.15, .3, .45, .6, .75, .9):
+            p = a0 + (a1 - a0) * u - pygame.Vector2(0, math.sin(u * math.pi) * 10)
+            L = 6 + int(abs(math.sin(u * 9)) * 9)
+            poly(s, (205, 235, 255), [(p.x - 2, p.y + 3), (p.x + 2, p.y + 3), (p.x, p.y + 3 + L)], (60, 90, 140))
+    if style.get("torches"):                                      # braziers at the foot of each pillar
+        for p in (far, near):
+            box(s, (60, 44, 66), int(p.x) - 3, int(p.y) - 3, 6, 5)
+
+
+GATE_STYLES = {"moss": dict(stone=(150, 148, 150), edge=(40, 28, 34), lit=(190, 188, 186), moss=True, h=34),
+               "obsidian": dict(stone=(44, 32, 62), edge=(18, 12, 28), lit=(150, 110, 200), glow=(255, 120, 50), torches=True, h=40),
+               "ice": dict(stone=(170, 215, 245), edge=(60, 90, 140), lit=(240, 252, 255), icicles=True, h=38)}
+
+
+def draw_landmark(s, n, x, y, d=None):
     """Something at each location that matches its name, drawn around the node marker."""
     art = LANDMARK_ART.get(n, n)
     stone, dark, wood, snow = (150, 148, 150), (40, 28, 34), (128, 86, 52), (242, 248, 255)
@@ -1526,16 +1895,11 @@ def draw_landmark(s, n, x, y):
         poly(s, (150, 60, 50), [(48, 79), (63, 66), (78, 79)])
         box(s, (80, 70, 70), 58, 66, 4, 8)
         box(s, dark, 59, 85, 6, 9)
-    elif art == 1:                                   # old mossy gate
-        for dx in (-24, 15):
-            box(s, stone, x + dx, y - 30, 9, 32)
-            for k in range(4):
-                s.fill((80, 140, 60), (x + dx + k * 2, y - 30 + (k * 7) % 22, 4, 3))
-        pygame.draw.arc(s, dark, (x - 25, y - 49, 50, 40), 0, math.pi, 9)
-        pygame.draw.arc(s, stone, (x - 24, y - 48, 48, 38), 0, math.pi, 7)
-        for k in range(8):
-            a = .3 + k * .36
-            s.fill((90, 155, 65), (int(x + math.cos(a) * 21) - 2, int(y - 29 - math.sin(a) * 17), 4, 3))
+    elif art == 1:                                   # old mossy gate, standing across the road
+        oblique_gate(s, x, y, d, GATE_STYLES["moss"])
+        for dx, dy in ((-30, 8), (28, -10), (-24, -14)):          # fallen stones and wildflowers around it
+            box(s, (132, 130, 132), x + dx, y + dy, 5, 3)
+            s.fill((240, 225, 110), (x + dx + 6, y + dy - 2, 2, 2))
     elif art == 2:                                   # wolf den
         poly(s, (112, 104, 96), [(x - 40, y - 6), (x - 34, y - 26), (x - 20, y - 36), (x - 4, y - 28), (x + 2, y - 8)])
         poly(s, (138, 130, 118), [(x - 32, y - 25), (x - 20, y - 35), (x - 10, y - 29), (x - 22, y - 24)])
@@ -1586,31 +1950,40 @@ def draw_landmark(s, n, x, y):
             cx = x + side * 26
             poly(s, (96, 54, 52), [(cx - 18, base), (cx - 8, base - 30), (cx + 1, base - 24), (cx + 7, base - 34), (cx + 17, base)])
             poly(s, (140, 82, 66), [(cx - 17, base - 1), (cx - 8, base - 29), (cx - 5, base - 14)])
-    elif art == 7:                                   # chapel under falling ash
-        box(s, (122, 112, 114), x - 34, y - 36, 30, 24)
-        poly(s, (70, 48, 54), [(x - 37, y - 35), (x - 19, y - 49), (x - 1, y - 35)])
-        box(s, (122, 112, 114), x - 16, y - 54, 9, 18)
-        poly(s, (70, 48, 54), [(x - 18, y - 53), (x - 12, y - 66), (x - 5, y - 53)])
-        box(s, dark, x - 23, y - 24, 8, 12)
-        for dx in (-31, -11):
-            pygame.draw.circle(s, (255, 150, 60), (x + dx, y - 28), 3)
-        pygame.draw.line(s, (225, 215, 200), (x - 12, y - 73), (x - 12, y - 65))
-        pygame.draw.line(s, (225, 215, 200), (x - 15, y - 70), (x - 9, y - 70))
-        for dx in (14, 26, 36):
+    elif art == 7:                                   # chapel under falling ash, with its bell on show
+        box(s, (122, 112, 114), x - 36, y - 36, 32, 25)                # nave
+        for k in range(x - 34, x - 6, 6):
+            s.fill((100, 92, 96), (k, y - 34, 1, 21))
+        poly(s, (70, 48, 54), [(x - 39, y - 35), (x - 20, y - 50), (x + 1, y - 35)])
+        box(s, (122, 112, 114), x - 19, y - 56, 14, 22)                # bell tower
+        box(s, (28, 20, 30), x - 16, y - 53, 8, 11)                    # the belfry opening
+        pygame.draw.polygon(s, (230, 185, 70), [(x - 14, y - 51), (x - 10, y - 51), (x - 9, y - 44), (x - 15, y - 44)])
+        s.fill((120, 80, 30), (x - 13, y - 43, 2, 2))
+        poly(s, (70, 48, 54), [(x - 21, y - 55), (x - 12, y - 69), (x - 3, y - 55)])
+        pygame.draw.line(s, (225, 215, 200), (x - 12, y - 77), (x - 12, y - 69))
+        pygame.draw.line(s, (225, 215, 200), (x - 15, y - 74), (x - 9, y - 74))
+        box(s, dark, x - 26, y - 24, 8, 13)                            # door, with steps
+        pygame.draw.arc(s, (60, 46, 50), (x - 27, y - 28, 10, 9), 0, math.pi, 2)
+        for st in range(3):
+            box(s, (150, 140, 140), x - 29 + st, y - 11 + st * 2, 14 - st * 2, 2)
+        for dx in (-33, -8):                                           # stained windows
+            box(s, (60, 40, 70), x + dx - 1, y - 32, 5, 9)
+            s.fill((255, 150, 60), (x + dx, y - 31, 3, 7))
+        for dx in (14, 26, 36):                                        # leaning gravestones
             box(s, stone, x + dx, y - 18 + dx % 5, 5, 9)
-    elif art == 8:                                   # stepping stones across the lava
-        for dx, dy, r in ((-24, 4, 6), (-12, -9, 5), (12, 8, 5), (23, -5, 6), (-2, -17, 4), (3, 18, 4)):
-            pygame.draw.ellipse(s, dark, (x + dx - r - 1, y + dy - r // 2 - 2, r * 2 + 2, r + 5))
-            pygame.draw.ellipse(s, (105, 84, 84), (x + dx - r, y + dy - r // 2 - 1, r * 2, r + 2))
-            pygame.draw.line(s, (160, 132, 120), (x + dx - r // 2, y + dy - 1), (x + dx + r // 2, y + dy - 1))
+            s.fill((90, 86, 90), (x + dx + 2, y - 15 + dx % 5, 1, 4))
+    elif art == 8:                                   # the ford itself: a basalt landing in the lava, the road becomes stones on either side
+        pygame.draw.ellipse(s, (40, 18, 18), (x - 21, y - 9, 42, 20))
+        pygame.draw.ellipse(s, (255, 120, 40), (x - 23, y - 4, 46, 17))
+        pygame.draw.ellipse(s, (98, 78, 80), (x - 18, y - 8, 36, 15))
+        pygame.draw.ellipse(s, (140, 116, 110), (x - 14, y - 7, 24, 7))
+        for dx, dy, r in ((-30, 12, 4), (26, -12, 4), (4, -20, 3), (30, 14, 3)):
+            pygame.draw.ellipse(s, (40, 18, 18), (x + dx - r - 1, y + dy - r // 2 - 1, r * 2 + 2, r + 3))
+            pygame.draw.ellipse(s, (105, 84, 84), (x + dx - r, y + dy - r // 2, r * 2, r + 1))
+        box(s, (60, 44, 44), x - 31, y - 25, 3, 20)                      # a warning post with a hanging marker
+        poly(s, (190, 70, 50), [(x - 34, y - 26), (x - 22, y - 26), (x - 28, y - 18)])
     elif art == 9:                                   # obsidian gate
-        for side in (-1, 1):
-            cx = x + side * 23
-            poly(s, (34, 24, 48), [(cx - 7, y + 6), (cx - 6, y - 34), (cx, y - 46), (cx + 6, y - 34), (cx + 7, y + 6)])
-            pygame.draw.line(s, (150, 110, 200), (cx - 4, y - 32), (cx - 4, y + 2))
-            s.fill((255, 120, 50), (cx - 1, y - 26, 3, 8))
-        box(s, (44, 32, 62), x - 22, y - 37, 44, 7)
-        pygame.draw.line(s, (170, 130, 215), (x - 20, y - 36), (x + 20, y - 36))
+        oblique_gate(s, x, y, d, GATE_STYLES["obsidian"])
     elif art == 10:                                  # the tyrant's forge
         for dx, h in ((22, 38), (-31, 30)):
             box(s, (82, 56, 60), x + dx, y - h, 11, h - 4)
@@ -1637,11 +2010,15 @@ def draw_landmark(s, n, x, y):
         poly(s, (96, 118, 164), [(x - 46, y), (x - 8, y - 66), (x + 36, y)])
         poly(s, (128, 150, 194), [(x - 45, y - 1), (x - 8, y - 65), (x - 12, y - 1)])
         poly(s, snow, [(x - 22, y - 42), (x - 8, y - 66), (x + 8, y - 42), (x, y - 47), (x - 8, y - 39), (x - 14, y - 47)])
-        w = (44, 44, 62)
-        wx, wy = x + 25, y - 29
-        pygame.draw.polygon(s, w, [(wx - 7, wy + 12), (wx - 5, wy + 3), (wx + 2, wy), (wx + 5, wy - 8), (wx + 7, wy - 10),
-                                   (wx + 7, wy - 5), (wx + 6, wy + 3), (wx + 7, wy + 12), (wx + 4, wy + 12),
-                                   (wx + 2, wy + 6), (wx - 3, wy + 7), (wx - 4, wy + 12)])
+        w = (36, 36, 54)                                 # a lone wolf on a ledge, head thrown back to howl
+        wx, wy = x + 16, y - 20
+        pygame.draw.ellipse(s, (150, 170, 205), (wx - 9, wy + 7, 20, 4))
+        pygame.draw.ellipse(s, w, (wx - 7, wy, 13, 8))                    # body
+        pygame.draw.polygon(s, w, [(wx + 3, wy + 2), (wx + 8, wy - 6), (wx + 11, wy - 12), (wx + 14, wy - 11), (wx + 10, wy - 5), (wx + 7, wy + 4)])   # neck and raised muzzle
+        pygame.draw.polygon(s, w, [(wx + 8, wy - 7), (wx + 9, wy - 12), (wx + 11, wy - 8)])                                                       # ear
+        for lx in (-5, -2, 2, 4):
+            pygame.draw.line(s, w, (wx + lx, wy + 6), (wx + lx, wy + 9))
+        pygame.draw.polygon(s, w, [(wx - 7, wy + 2), (wx - 13, wy + 6), (wx - 12, wy + 8), (wx - 6, wy + 5)])                                    # tail
     elif art == 14:                                  # frosted keep
         box(s, (140, 158, 190), x - 28, y - 32, 56, 26)
         for dx in (-36, 24):
@@ -1673,14 +2050,15 @@ def draw_landmark(s, n, x, y):
             box(s, (70, 48, 52), x + dx - 3, y - 36, 6, 14)
             s.fill((255, 140, 40), (x + dx - 4, y - 12, 8, 7))
             s.fill((255, 220, 110), (x + dx - 2, y - 10, 4, 3))
-    elif art == "icicle":                          # an ice arch dripping with icicles
-        pygame.draw.arc(s, (60, 90, 140), (x - 30, y - 50, 60, 70), 0, math.pi, 8)
-        pygame.draw.arc(s, (170, 215, 245), (x - 30, y - 50, 60, 70), 0, math.pi, 4)
-        for dx, h in ((-22, 14), (-12, 22), (0, 28), (12, 20), (22, 12)):
-            poly(s, (205, 235, 255), [(x + dx - 3, y - 36 + abs(dx) // 3), (x + dx + 3, y - 36 + abs(dx) // 3), (x + dx, y - 36 + h)], (60, 90, 140))
+    elif art == "icicle":                          # an ice arch dripping with icicles, across the road
+        oblique_gate(s, x, y, d, GATE_STYLES["ice"])
+        for dx, dy in ((-26, -6), (30, 4), (-14, 12)):
+            poly(s, (205, 235, 255), [(x + dx - 3, y + dy), (x + dx, y + dy - 9), (x + dx + 3, y + dy)], (60, 90, 140))
     elif art == "stair":                           # floating steps climbing into the stars
         for i, (dx, dy, w) in enumerate(((-26, 12, 10), (-6, 2, 9), (14, -8, 8), (30, -18, 7))):
             platform(s, x + dx, y + dy, w)
+    elif art == HOLE_NODE:                         # the Black Hole is drawn live, nothing sits behind it
+        pass
     else:                                          # the sky throne on its own rock
         poly(s, (74, 52, 112), [(x - 46, y + 6), (x + 46, y + 6), (x + 26, y + 20), (x + 8, y + 38), (x - 14, y + 24), (x - 34, y + 18)])
         pygame.draw.ellipse(s, (150, 118, 200), (x - 46, y - 3, 92, 18))
@@ -1689,6 +2067,426 @@ def draw_landmark(s, n, x, y):
             box(s, (200, 188, 235), cx - 3, y - 36, 6, 40)
             poly(s, (255, 220, 100), [(cx - 5, y - 36), (cx, y - 48), (cx + 5, y - 36)])
         pygame.draw.arc(s, (255, 220, 120), (x - 34, y - 54, 68, 52), 0, math.pi, 3)
+
+
+def landmark_extras(s, n, x, y):
+    """Small still details layered on each location: props that tell its story."""
+    art = LANDMARK_ART.get(n, n)
+    wood, stone = (128, 86, 52), (150, 148, 150)
+    if art == 0:                                     # training yard: weapon rack, hay bale, pennants
+        box(s, wood, x - 8, y + 6, 16, 2)
+        for k in range(3):
+            pygame.draw.line(s, (170, 170, 185), (x - 5 + k * 5, y + 6), (x - 7 + k * 5, y - 4), 1)
+        pygame.draw.ellipse(s, (200, 170, 80), (x + 30, y + 4, 14, 9))
+        pygame.draw.line(s, (150, 120, 55), (x + 32, y + 8), (x + 42, y + 8))
+        pygame.draw.line(s, wood, (x - 38, y - 27), (x - 38, y - 38), 2)
+        poly(s, (200, 60, 50), [(x - 38, y - 38), (x - 28, y - 35), (x - 38, y - 32)])
+    elif art == 2:                                   # wolf den: bones and paw prints
+        for dx, dy in ((-30, 6), (-22, 9), (-14, 5)):
+            pygame.draw.line(s, (225, 220, 205), (x + dx, y + dy), (x + dx + 5, y + dy - 2), 2)
+        pygame.draw.circle(s, (225, 220, 205), (x - 8, y + 8), 3)
+        s.fill((40, 30, 30), (x - 9, y + 7, 1, 2)); s.fill((40, 30, 30), (x - 7, y + 7, 1, 2))
+        for k in range(4):
+            s.fill((90, 76, 64), (x + 6 + k * 6, y + 6 + (k % 2) * 3, 2, 2))
+    elif art == 3:                                   # bog: lily pads, stepping stones, cattails
+        for dx, dy in ((-30, -14), (22, -22), (22, -2), (-28, -30)):
+            pygame.draw.ellipse(s, (66, 140, 70), (x + dx, y + dy, 7, 4))
+            s.fill((250, 200, 230), (x + dx + 3, y + dy - 1, 2, 2))
+        for dx, dy in ((-12, -16), (0, -12), (-4, -4), (6, -18)):
+            pygame.draw.ellipse(s, (110, 106, 98), (x + dx, y + dy, 8, 4))
+            pygame.draw.line(s, (150, 146, 138), (x + dx + 1, y + dy + 1), (x + dx + 5, y + dy + 1))
+    elif art == 4:                                   # bridge: lantern posts, a fishing basket
+        for dx in (-34, 32):
+            box(s, wood, x + dx, y - 22, 2, 14)
+            box(s, (255, 214, 110), x + dx - 2, y - 27, 6, 5)
+        pygame.draw.ellipse(s, (170, 130, 70), (x + 38, y + 4, 10, 7))
+        pygame.draw.line(s, (110, 80, 44), (x + 38, y + 7), (x + 48, y + 7))
+    elif art == 5:                                   # thorn throne: the seat itself, with a crown-shaped gap
+        for dx in (-9, 0, 9):
+            pygame.draw.line(s, (38, 56, 30), (x + dx, y + 4), (x + dx // 2, y - 20 - abs(dx)), 4)
+            pygame.draw.line(s, (92, 126, 54), (x + dx, y + 4), (x + dx // 2, y - 20 - abs(dx)), 2)
+        box(s, (70, 52, 40), x - 10, y - 4, 20, 8)
+        for dx in (-9, 9):
+            s.fill((228, 215, 160), (x + dx, y - 12, 2, 2))
+    elif art == 6:                                   # cinder pass: glowing cracks and fallen rock
+        for dx, dy in ((-26, -10), (28, 2), (-30, 10)):
+            pygame.draw.lines(s, (255, 130, 40), False, [(x + dx, y + dy), (x + dx + 4, y + dy + 3), (x + dx + 2, y + dy + 6)], 1)
+        for dx, dy in ((-8, 8), (6, -8), (12, 12)):
+            pygame.draw.ellipse(s, (96, 54, 52), (x + dx, y + dy, 6, 4))
+    elif art == "slag":                              # slag run: a cooling pool and a cart
+        pygame.draw.ellipse(s, (255, 130, 40), (x - 18, y + 6, 36, 8))
+        pygame.draw.ellipse(s, (255, 200, 90), (x - 10, y + 7, 20, 4))
+        box(s, (70, 56, 60), x + 30, y - 6, 12, 8)
+        pygame.draw.circle(s, (30, 22, 26), (x + 33, y + 3), 2); pygame.draw.circle(s, (30, 22, 26), (x + 40, y + 3), 2)
+    elif art == "smelter":                           # smelter's row: stacked ingots and a cart
+        for k in range(3):
+            for j in range(3 - k):
+                box(s, (170, 150, 130), x + 34 + j * 7 + k * 3, y - 4 - k * 4, 6, 4)
+        box(s, (92, 62, 44), x - 44, y - 2, 12, 8)
+        pygame.draw.circle(s, (30, 22, 26), (x - 41, y + 7), 2); pygame.draw.circle(s, (30, 22, 26), (x - 35, y + 7), 2)
+    elif art == 10:                                  # tyrant's forge: anvil, tongs, coal pile
+        box(s, (60, 60, 72), x - 8, y + 4, 16, 4)
+        box(s, (84, 84, 98), x - 10, y, 20, 5)
+        poly(s, (84, 84, 98), [(x + 10, y), (x + 18, y + 1), (x + 10, y + 4)])
+        for k in range(5):
+            s.fill((40, 34, 38), (x - 20 + k * 3, y + 10 - k % 2, 3, 3))
+        s.fill((255, 130, 40), (x - 18, y + 9, 2, 2))
+    elif art == 11:                                  # white road: a snow-capped milestone
+        box(s, (170, 180, 200), x - 4, y + 4, 9, 12)
+        s.fill(snow_col(), (x - 5, y + 3, 11, 3))
+    elif art == 12:                                  # glass lake: cracks and a frozen reed bundle
+        for a, b in (((-30, 0), (-22, 6)), ((10, 8), (24, 4))):
+            pygame.draw.line(s, (255, 255, 255), (x + a[0], y + a[1]), (x + b[0], y + b[1]))
+        for dx in (-40, -36, 38):
+            pygame.draw.line(s, (214, 238, 252), (x + dx, y + 8), (x + dx + 1, y - 4), 1)
+    elif art == 13:                                  # howling peak: pine stands and a cairn
+        for dx in (-54, 40, 46):
+            poly(s, (40, 88, 80), [(x + dx - 6, y), (x + dx, y - 20), (x + dx + 6, y)], (20, 50, 52))
+            s.fill(snow_col(), (x + dx - 3, y - 11, 6, 2))
+    elif art == 14:                                  # rime keep: portcullis, arrow slits and a standard
+        for k in range(5):
+            pygame.draw.line(s, (60, 70, 100), (x - 5 + k * 3, y - 19), (x - 5 + k * 3, y - 7), 1)
+        pygame.draw.line(s, (200, 200, 220), (x + 30, y - 60), (x + 30, y - 72), 1)       # a pole on the right tower's roof
+    elif art == 15:                                  # frozen court: an empty ice dais
+        pygame.draw.ellipse(s, (96, 146, 200), (x - 14, y - 4, 28, 12))
+        pygame.draw.ellipse(s, (190, 228, 250), (x - 12, y - 6, 24, 9))
+        poly(s, (160, 210, 245), [(x - 4, y - 6), (x - 4, y - 18), (x, y - 22), (x + 4, y - 18), (x + 4, y - 6)], (60, 90, 140))
+    elif art == "stair":                             # starlit stair: a floating lantern on each step
+        for dx, dy in ((-6, 2), (30, -18)):
+            s.fill((255, 240, 180), (x + dx, y + dy - 8, 3, 4))
+    return
+
+
+BOSS_SITES = (5, 12, 18)
+
+
+def _pulse(t, period, phase, lo=0.0):
+    """0..1 swell that rests at `lo` between beats."""
+    v = math.sin((t / period + phase) * math.tau)
+    return max(lo, v) ** 2 if v > 0 else lo
+
+
+def draw_boss_site(s, n, x, y, t):
+    """Animated sites for the Thorn Throne (vines breathe), Tyrant's Forge (chimneys squash then roar) and Frozen Court (crystals grow unevenly)."""
+    if n == 5:
+        for side in (-1, 1):
+            for k, (dx, h) in enumerate(((24, 30), (33, 22), (41, 13))):
+                period = 5.5 + k * 1.3 + (side > 0) * .9
+                sw = .5 - .5 * math.cos((t / period + k * .27 + (side > 0) * .4) * math.tau)       # 0..1..0, slow in and out
+                g = .72 + .5 * sw                                                                   # the vine reaches out, then curls back
+                hh = h * g
+                lean = (dx + 9) + 5 * (g - 1) * 2
+                base = (x + side * dx, y + 8)
+                mid = (x + side * lean, y - hh / 2)
+                tip = (x + side * (lean - 3 + 6 * (1 - g) * -1), y - hh + 4)
+                pygame.draw.lines(s, (38, 56, 30), False, [base, mid, tip], 5)
+                pygame.draw.lines(s, (92, 126, 54), False, [base, mid, tip], 3)
+                for ty in (y - 2, mid[1] - 4):
+                    s.fill((228, 215, 160), (int(mid[0]), int(ty), 2, 2))
+                if sw > .8:                                            # a new bud opens at full stretch
+                    s.fill((215, 60, 105), (int(tip[0]) - 1, int(tip[1]) - 2, 3, 3))
+        for dx, dy in ((-34, -24), (36, -16), (-44, -6)):
+            pygame.draw.circle(s, (215, 60, 105), (x + dx, y + dy), 3)
+        landmark_extras(s, 5, x, y)
+    elif n == 12:
+        for dx, h, off in ((22, 38, 0.0), (-31, 30, 3.4)):
+            u = (t + off) % 7.0
+            if u < .55:
+                sc = 1 - .07 * math.sin(u / .55 * math.pi)                      # a small squat
+            elif u < 1.4:
+                sc = 1 + .06 * math.sin((u - .55) / .85 * math.pi)              # then it springs up
+            else:
+                sc = 1.0
+            hh = int(h * sc)
+            box(s, (82, 56, 60), x + dx, y - hh, 11, hh - 4)
+            box(s, (120, 78, 70), x + dx - 2, y - hh, 15, 4)
+            if .55 <= u < 2.2:                                                  # flame jets out of the stack, smoke follows
+                k = (u - .55) / 1.65
+                fh = int((14 + 6 * math.sin(t * 20)) * (1 - k * .7))
+                cx = x + dx + 5
+                pygame.draw.polygon(s, (255, 110, 40), [(cx - 5, y - hh), (cx, y - hh - fh), (cx + 5, y - hh)])
+                pygame.draw.polygon(s, (255, 220, 100), [(cx - 2, y - hh), (cx, y - hh - fh * .7), (cx + 2, y - hh)])
+            if .7 <= u < 4.5:
+                for i in range(5):
+                    k = ((u - .7) * .35 + i / 5) % 1
+                    g = int(200 - 90 * k)
+                    pygame.draw.circle(s, (g, g, g + 8), (int(x + dx + 5 + math.sin(k * 5 + i) * 4 + k * 8), int(y - hh - 4 - k * 36)),
+                                       max(1, int(2 + 4 * k)))
+        box(s, (96, 62, 62), x + 28, y - 22, 24, 24)
+        fl = 1 + .12 * math.sin(t * 9)
+        pygame.draw.ellipse(s, (255, 130, 40), (x + 33, y - 12 - int(2 * fl), 14, int(16 * fl)))
+        pygame.draw.ellipse(s, (255, 220, 90), (x + 36, y - 7, 8, 9))
+        box(s, (70, 70, 84), x - 50, y - 9, 18, 5)
+        box(s, (70, 70, 84), x - 45, y - 4, 8, 8)
+        pygame.draw.line(s, (150, 150, 165), (x - 49, y - 9), (x - 34, y - 9))
+        landmark_extras(s, 12, x, y)
+    elif n == 18:
+        crystals = [(-24, 42, 7.0, .0), (-35, 29, 8.5, .35), (-45, 17, 6.2, .7), (24, 42, 9.0, .55), (35, 29, 6.7, .1), (45, 17, 7.8, .8)]
+        for side in (-1, 1):
+            box(s, (60, 80, 170), x + side * 29 - 3, y - 24, 6, 14)
+            s.fill((210, 235, 255), (x + side * 29 - 1, y - 20, 2, 4))
+        for dx, h, period, ph in crystals:
+            grow = _pulse(t, period, ph)                                         # only part of each cycle: others rest while one grows
+            hh = h * (1 + .42 * grow)
+            w = 4 + int(grow * 1.5)
+            cx = x + dx
+            poly(s, (150, 205, 245), [(cx - w, y + 6), (cx - w, y - hh + 7), (cx, y - hh), (cx + w, y - hh + 7), (cx + w, y + 6)], (60, 90, 140))
+            pygame.draw.line(s, (240, 252, 255), (cx - 2, y - hh + 8), (cx - 2, y + 3))
+            q = (t * .45 + ph) % 1                                                # a glint slides up each crystal
+            gy = y + 3 - q * (hh - 6)
+            s.fill((255, 255, 255), (cx - 1, int(gy), 2, 3))
+            if grow > .55:
+                draw_twinkle(s, cx, int(y - hh - 2), 3, (255, 255, 255))
+        landmark_extras(s, 18, x, y)
+
+
+def snow_col():
+    return (242, 248, 255)
+
+
+def map_ambient(s, cam, t, visible):
+    """Tiny moving details around the landmarks: frogs, fireflies, sparks, drips, flags and flickering flames."""
+    def at(n):
+        x, y = NODES[n][2]
+        return x, y, NODES[n][1] < visible and -70 < x - cam < W + 70
+
+    def px(x):
+        return int(x - cam)
+    for site in BOSS_SITES:
+        sx_, sy_, ok_ = at(site)
+        if ok_:
+            draw_boss_site(s, site, px(sx_), sy_, t)
+    # Training yard: dummies sway a little in a breeze
+    x, y, ok = at(0)
+    if ok:
+        for dx in (-25, 25):
+            sway = int(math.sin(t * 1.5 + dx) * 1.2)
+            s.fill((225, 190, 95), (px(x + dx) - 1 + sway, int(y - 17), 2, 2))
+    # Mossy Gate: butterflies
+    x, y, ok = at(1)
+    if ok:
+        for i in range(2):
+            a = t * (.8 + i * .3) + i * 3
+            bx, by = x + math.cos(a) * (26 + i * 8), y - 20 + math.sin(a * 1.7) * 12
+            flap = int(abs(math.sin(t * 14 + i)) * 3)
+            col = (250, 210, 90) if i else (240, 140, 200)
+            s.fill(col, (px(bx) - flap, int(by), flap + 1, 2)); s.fill(col, (px(bx) + 1, int(by), flap + 1, 2))
+    # Wolf Run den: eyes blink, breath mist
+    x, y, ok = at(2)
+    if ok:
+        if int(t * 1.3) % 5 == 0 and (t * 1.3) % 1 < .25:
+            s.fill((28, 20, 30), (px(x - 25), int(y - 15), 2, 2)); s.fill((28, 20, 30), (px(x - 18), int(y - 15), 2, 2))
+        k = (t * .5) % 1
+        pygame.draw.circle(s, (210, 215, 225), (px(x - 14 + k * 8), int(y - 6 - k * 5)), max(1, int(3 - 2 * k)), 1)
+    # Bog Hollow: a frog hopping from stone to stone
+    x, y, ok = at(3)
+    if ok:
+        stones = [(x - 8, y - 14), (x + 4, y - 10), (x + 1, y - 2), (x + 10, y - 16), (x - 2, y - 11)]
+        cyc = t * .9
+        i0, k = int(cyc) % len(stones), cyc % 1
+        a, b = stones[i0], stones[(i0 + 1) % len(stones)]
+        fx = a[0] + (b[0] - a[0]) * min(1, k * 1.6)
+        fy = a[1] + (b[1] - a[1]) * min(1, k * 1.6) - math.sin(min(1, k * 1.6) * math.pi) * 9
+        fx, fy = px(fx), int(fy)
+        pygame.draw.ellipse(s, (70, 170, 70), (fx - 3, fy - 2, 7, 4))
+        s.fill((140, 220, 110), (fx - 2, fy - 2, 4, 1))
+        s.fill((255, 255, 255), (fx - 3, fy - 3, 2, 2)); s.fill((255, 255, 255), (fx + 2, fy - 3, 2, 2))
+        s.fill((20, 20, 20), (fx - 3, fy - 3, 1, 1)); s.fill((20, 20, 20), (fx + 3, fy - 3, 1, 1))
+        for i in range(3):                       # bubbles and ripples in the murk
+            q = (t * .6 + i / 3) % 1
+            pygame.draw.circle(s, (140, 180, 110), (px(x - 30 + i * 22), int(y - 26 + i * 8)), int(1 + q * 4), 1)
+    # Ogre Bridge: a fish leaps from the river
+    x, y, ok = at(4)
+    if ok:
+        k = (t * .33) % 1
+        if k < .35:
+            u = k / .35
+            fx, fy = px(x - 4 + u * 14), int(y + 18 - math.sin(u * math.pi) * 18)
+            pygame.draw.ellipse(s, (210, 120, 70), (fx - 3, fy - 1, 7, 3))
+            s.fill((255, 230, 190), (fx + 2, fy, 1, 1))
+            if u > .85 or u < .1:
+                pygame.draw.circle(s, (235, 250, 255), (fx, int(y + 18)), int(2 + u * 4) if u < .5 else 4, 1)
+    # Thorn Throne: drifting pollen and petals
+    x, y, ok = at(5)
+    if ok:
+        for i in range(8):
+            q = (t * .12 + i / 8) % 1
+            s.fill((255, 235, 140) if i % 2 else (240, 130, 170), (px(x - 40 + i * 11 + math.sin(t + i) * 6), int(y + 10 - q * 52), 2, 2))
+    # Cinder Pass: a pebble now and then tumbles down the cliff
+    x, y, ok = at(6)
+    if ok:
+        k = (t * .22) % 1
+        if k < .3:
+            u = k / .3
+            s.fill((150, 100, 90), (px(x + 26 - u * 4), int(y - 30 + u * u * 42), 2, 2))
+            if u > .9:
+                pygame.draw.circle(s, (170, 140, 130), (px(x + 22), int(y + 12)), 4, 1)
+    # Ash Chapel: windows flicker
+    x, y, ok = at(7)
+    if ok:
+        for dx in (-33, -8):
+            g = 170 + int(math.sin(t * 7 + dx) * 60)
+            s.fill((255, g // 2 + 60, 40), (px(x + dx), int(y - 31), 3, 7))
+    # Slag Run: molten drops fall from the ropes
+    x, y, ok = at(8)
+    if ok:
+        for j, dx in enumerate((-24, -8, 10, 26)):
+            q = (t * .7 + j * .27) % 1
+            s.fill((255, 220, 110), (px(x + dx), int(y - 30 + q * 28), 2, 3))
+            if q > .93:
+                pygame.draw.circle(s, (255, 160, 60), (px(x + dx), int(y - 1)), 4, 1)
+    # Lava Ford: bubbles pop beside the stones
+    x, y, ok = at(9)
+    if ok:
+        for i in range(4):
+            q = (t * .8 + i * .31) % 1
+            bx, by = x - 22 + i * 15, y + (i % 2) * 8 - 4
+            pygame.draw.circle(s, (255, 200, 90), (px(bx), int(by)), int(1 + q * 3), 1 if q < .85 else 0)
+    # Smelter's Row: sparks leap from the furnaces
+    x, y, ok = at(10)
+    if ok:
+        for j, dx in enumerate((-26, 0, 26)):
+            for i in range(3):
+                q = (t * 1.1 + j * .3 + i * .33) % 1
+                s.fill((255, 210, 100), (px(x + dx + math.sin(q * 6 + j) * 5), int(y - 38 - q * 22), 1 + (q < .5), 1 + (q < .5)))
+    # Obsidian Gate: the braziers burn
+    x, y, ok = at(11)
+    if ok:
+        d = path_dir(11)
+        n = pygame.Vector2(-d.y, d.x)
+        side = 1 if d.x >= 0 else -1
+        off = pygame.Vector2(n.x * 12 + side * 15, n.y * 7 + 2)
+        for p in (pygame.Vector2(x, y) - off, pygame.Vector2(x, y) + off):
+            fh = 5 + math.sin(t * 11 + p.x) * 2
+            pygame.draw.polygon(s, (255, 120, 40), [(px(p.x) - 3, p.y - 3), (px(p.x), p.y - 3 - fh - 3), (px(p.x) + 3, p.y - 3)])
+            pygame.draw.polygon(s, (255, 220, 100), [(px(p.x) - 1, p.y - 3), (px(p.x), p.y - 3 - fh), (px(p.x) + 1, p.y - 3)])
+    # Tyrant's Forge: a hammer-strike every few seconds sprays sparks
+    x, y, ok = at(12)
+    if ok:
+        k = (t * .45) % 1
+        if k < .4:
+            for i in range(8):
+                a = i * .8 + 1
+                r = k * 38 * (1 + i % 3 * .3)
+                s.fill((255, 220, 100), (px(x + math.cos(a) * r), int(y - 2 + math.sin(a) * r * .5 - 8 * k + 20 * k * k), 2, 2))
+        g = 150 + int(math.sin(t * 9) * 40)
+        s.fill((255, g, 50), (px(x + 36), int(y - 8), 4, 3))
+    # White Road: lanterns pulse
+    x, y, ok = at(13)
+    if ok:
+        for dx, dy in ((-28, -4), (-10, -24), (22, -20), (34, 6)):
+            r = 5 + int(math.sin(t * 3 + dx) * 1.5)
+            s.blit(soft_circle(r + 3, (255, 218, 110), 60), (px(x + dx) - r - 3 + 1, int(y + dy) - 15 - r))
+    # Glass Lake: glints and ripples
+    x, y, ok = at(14)
+    if ok:
+        for i in range(5):
+            q = (t * .5 + i * .21) % 1
+            bx, by = x - 30 + (i * 17) % 60, y - 20 + (i * 11) % 28
+            if q < .5:
+                draw_twinkle(s, px(bx), int(by), 2 if q < .25 else 1, (255, 255, 255))
+        k = (t * .4) % 1
+        pygame.draw.ellipse(s, (230, 248, 255), (px(x + 12 - k * 14), int(y - 12 - k * 4), int(6 + k * 28), int(2 + k * 10)), 1)
+    # Howling Peak: snow blows off the summit
+    x, y, ok = at(15)
+    if ok:
+        for i in range(10):
+            q = (t * .35 + i / 10) % 1
+            s.fill((255, 255, 255), (px(x - 8 - q * 46), int(y - 60 + q * 12 + math.sin(q * 9 + i) * 3), 2, 1))
+    # Icicle Hollow: drips fall from the arch
+    x, y, ok = at(16)
+    if ok:
+        for i in range(3):
+            q = (t * .6 + i * .33) % 1
+            s.fill((210, 240, 255), (px(x - 10 + i * 10), int(y - 24 + q * 30), 1, 3))
+            if q > .93:
+                pygame.draw.circle(s, (235, 250, 255), (px(x - 10 + i * 10), int(y + 6)), 3, 1)
+    # Rime Keep: a pennant ripples above the tower
+    x, y, ok = at(17)
+    if ok:
+        pts = [(px(x + 31) + k * 2, y - 71 + math.sin(t * 6 - k * .7) * 1.5 + k * .2) for k in range(7)]
+        pygame.draw.lines(s, (210, 70, 70), False, pts, 3)
+        for dx in (-32, 28):                                   # the tower windows (same spots the keep draws them)
+            g = 190 + int(math.sin(t * 5 + dx) * 40)
+            s.fill((255, g, 110), (px(x + dx), int(y - 36), 4, 6))
+    # Frozen Court: pillars glitter
+    x, y, ok = at(18)
+    if ok:
+        for i in range(4):
+            q = (t * .8 + i * .27) % 1
+            if q < .4:
+                side = -1 if i % 2 else 1
+                draw_twinkle(s, px(x + side * (24 + (i // 2) * 11)), int(y - 30 + (i * 13) % 26), 2, (255, 255, 255))
+    # Starlit Stair: the steps bob and shed stardust
+    x, y, ok = at(19)
+    if ok:
+        for i in range(6):
+            q = (t * .3 + i / 6) % 1
+            s.fill((235, 225, 255), (px(x - 26 + i * 12 + math.sin(t + i) * 3), int(y + 14 - q * 36), 1, 1))
+    # Sky Throne: a slow halo of light
+    x, y, ok = at(20)
+    if ok:
+        for i in range(6):
+            a = t * .7 + i * math.tau / 6
+            draw_twinkle(s, px(x + math.cos(a) * 44), int(y - 30 + math.sin(a) * 16), 2, (255, 230, 150))
+    # Ash Chapel bell idles with a faint sway when it is not being rung
+    x, y, ok = at(7)
+    if ok and not any(f[0] == "bell" for f in MAP_FX):
+        sway = int(math.sin(t * 1.6) * 1.5)
+        s.fill((28, 20, 30), (px(x - 16), int(y - 53), 8, 11))
+        pygame.draw.polygon(s, (230, 185, 70), [(px(x - 14) + sway, y - 51), (px(x - 10) + sway, y - 51), (px(x - 9) + sway * 2, y - 44), (px(x - 15) + sway * 2, y - 44)])
+        s.fill((120, 80, 30), (px(x - 13) + sway * 2, int(y - 43), 2, 2))
+
+
+SKY_PLANETS = [  # x, y, radius, tone, ring, banded
+    (1900, 152, 19, (150, 110, 200), True, True), (1665, 40, 8, (210, 130, 110), False, False), (1790, 24, 5, (120, 180, 210), False, False),
+    (1640, 172, 6, (110, 190, 200), False, False), (1715, 20, 12, (120, 90, 170), False, True), (1962, 34, 15, (90, 140, 190), True, True),
+    (2042, 176, 11, (214, 160, 96), False, True), (1762, 176, 8, (170, 90, 124), False, False),
+    (2056, 44, 6, (230, 190, 120), False, False),
+    (1982, 70, 3, (150, 200, 240), False, False)]
+
+
+def deep_space(s, rect, seed):
+    """Spiral galaxies, stars of many sizes and banded planets for the Ascended plane."""
+    rng = random.Random(seed)
+    for _ in range(9):                                             # distant spiral galaxies: tilted swirls of dots around a bright core
+        cx, cy = rng.randrange(rect.x + 20, rect.right - 20), rng.randrange(12, rect.h - 12)
+        if abs(cy - 112) < 20 and rng.random() < .5:
+            continue
+        size, tilt, tone = rng.randrange(6, 17), rng.uniform(0, math.pi), rng.choice([(190, 170, 255), (255, 200, 170), (160, 210, 255), (255, 170, 220)])
+        for i in range(60):
+            a, d = i * .42, 1 + i * size / 60
+            for arm in (0, math.pi):
+                gx, gy = math.cos(a + arm) * d, math.sin(a + arm) * d * .42
+                x, y = cx + gx * math.cos(tilt) - gy * math.sin(tilt), cy + gx * math.sin(tilt) + gy * math.cos(tilt)
+                k = 1 - i / 70
+                s.fill(tuple(int(c * (.25 + .45 * k)) for c in tone), (int(x), int(y), 1, 1))
+        pygame.draw.circle(s, (255, 245, 225), (cx, cy), 1)
+        s.fill((255, 255, 255), (cx, cy, 1, 1))
+    for _ in range(34):                                            # bright stars in several sizes
+        x, y = rng.randrange(rect.x, rect.right), rng.randrange(rect.h)
+        sz = rng.choice((1, 1, 2, 2, 3, 4))
+        col = rng.choice([(255, 255, 255), (200, 220, 255), (255, 230, 190), (255, 200, 200)])
+        s.blit(soft_circle(sz * 2 + 2, col, 24), (x - sz * 2 - 2, y - sz * 2 - 2))
+        s.fill(col, (x - sz // 2, y - sz // 2, max(1, sz), max(1, sz)))
+        if sz >= 3:
+            pygame.draw.line(s, col, (x - sz * 2, y), (x + sz * 2, y))
+            pygame.draw.line(s, col, (x, y - sz * 2), (x, y + sz * 2))
+    for x, y, r, tone, ring, banded in SKY_PLANETS:
+        if ring:
+            pygame.draw.arc(s, (170, 140, 210), (x - r * 2, y - r // 2, r * 4, r), 0, math.pi, 2)
+        pygame.draw.circle(s, shade(tone, -45), (x, y), r)
+        pygame.draw.circle(s, tone, (x - r // 5, y - r // 5), r * 4 // 5)
+        if banded:
+            for b in range(-r + 3, r - 2, max(3, r // 3)):
+                half = int(math.sqrt(max(0, r * r - b * b)))
+                pygame.draw.line(s, shade(tone, -28 if (b // 3) % 2 else 18), (x - half + 2, y + b), (x + half - 2, y + b))
+        pygame.draw.circle(s, shade(tone, 40), (x - r // 3, y - r // 3), max(1, r // 3))
+        pygame.draw.circle(s, shade(tone, -70), (x, y), r, 1)                                       # one clean outline, centred on the planet
+        if ring:
+            pygame.draw.arc(s, (235, 210, 255), (x - r * 2, y - r // 2, r * 4, r), math.pi, math.tau, 2)
+        if r >= 9 and not ring:                                                                   # a moon for the bigger ones
+            pygame.draw.circle(s, (205, 200, 215), (x + r + 7, y - r // 2), max(2, r // 5))
 
 
 def galaxy(s, rect, seed, planets):
@@ -1755,12 +2553,28 @@ def map_overlay():
                         for c in (a, b):
                             box(s, (190, 150, 95), int(c.x + rail.x) - 1, int(c.y + rail.y) - 4, 3, 5)
                 run = []
+        for n in range(1, len(NODES)):                   # where a road meets the lava, the road itself becomes basalt stepping stones
+            pts, mask = road_points(n), lava_mask(n)
+            idx = [i for i, wet in enumerate(mask) if wet]
+            if idx:
+                lo, hi = max(0, idx[0] - 4), min(len(pts) - 1, idx[-1] + 4)
+                for k, i in enumerate(range(lo, hi + 1, 5)):
+                    p = pts[i]
+                    r = 5 + (k * 5) % 3
+                    ox, oy = p.x + ((k * 7) % 5 - 2), p.y + ((k * 3) % 4 - 1)
+                    pygame.draw.ellipse(s, (40, 18, 18), (ox - r - 1, oy - r // 2 - 1, r * 2 + 2, r + 4))
+                    pygame.draw.ellipse(s, (255, 120, 40), (ox - r - 2, oy + 1, r * 2 + 4, 3))       # lava lapping at the base
+                    pygame.draw.ellipse(s, (98, 78, 80), (ox - r, oy - r // 2, r * 2, r + 1))
+                    pygame.draw.ellipse(s, (146, 120, 112), (ox - r + 2, oy - r // 2 + 1, r + 1, max(2, r // 2)))
         for n in range(FIRST_SKY, len(NODES)):          # past Frostveil the path is floating stones
             for q in road_points(n)[::8]:
                 if q.x > BORDERS[2][0] + 14 and all(q.distance_to(NODES[k][2]) > 40 for k in range(FIRST_SKY, len(NODES))):
                     platform(s, int(q.x), int(q.y) + 4, 10)
         for n, node in enumerate(NODES):
-            draw_landmark(s, n, *node[2])
+            if n in BOSS_SITES:                      # the three shard bosses' sites are alive: drawn every frame instead
+                continue
+            draw_landmark(s, n, *node[2], path_dir(n))
+            landmark_extras(s, n, *node[2])
         _cache["overlay"] = s
     return _cache["overlay"]
 
@@ -1828,6 +2642,79 @@ def draw_borders(s, cam, visible):
         s.blit(_cache[key], (BORDERS[i][0] - 90 - cam, 0))
 
 
+CRITTERS = [(0, 150, 178, 34, (236, 230, 214), "rabbit"), (0, 395, 62, 24, (165, 105, 62), "rabbit"),
+            (1, 598, 176, 28, (60, 32, 34), "rabbit"), (1, 830, 62, 30, (60, 32, 34), "rabbit"),
+            (2, 1110, 64, 34, (246, 250, 255), "wolf"), (2, 1255, 178, 30, (236, 242, 250), "wolf"),
+            (2, 1385, 70, 32, (228, 236, 246), "wolf"), (2, 1500, 172, 28, (246, 250, 255), "wolf")]
+CRITTER_OFF = {}      # clicked critters: index -> {mode, t0, gone, ...}; they come back after a while
+MAP_FX = []           # short-lived map effects: [kind, world x, world y, start time, ...]
+
+
+def critter_range(i):
+    """The dry stretch (low, high offset from its home) a critter may roam without wading into a river or lake."""
+    key = ("crit", i)
+    if key not in _cache:
+        _, x, y, roam, _, _ = CRITTERS[i]
+        start = next((d for d in sorted(range(-60, 61, 3), key=abs) if not is_wet(x + d, y)), 0)
+        lo = hi = start
+        while lo - 3 >= -roam and not is_wet(x + lo - 3, y):
+            lo -= 3
+        while hi + 3 <= roam and not is_wet(x + hi + 3, y):
+            hi += 3
+        _cache[key] = (lo, hi)
+    return _cache[key]
+
+
+def critter_pos(i, t):
+    _, x, y, roam, _, _ = CRITTERS[i]
+    lo, hi = critter_range(i)
+    phase = t * .45 + i * 1.7
+    face = 1 if math.cos(phase) > 0 else -1
+    hop = abs(math.sin(t * 7 + i)) * (3 if abs(math.cos(phase)) > .25 else 0)
+    return x + (lo + hi) / 2 + math.sin(phase) * (hi - lo) / 2, y - hop, face
+
+
+def bird_pos(i, t):
+    return (t * (17 + i * 2) + i * 131) % (REGION_X[1] - 20), 22 + i * 11 + math.sin(t * 1.4 + i) * 7
+
+
+def draw_rabbit(s, sx, sy, face, tone, reg):
+    pygame.draw.ellipse(s, (25, 20, 28), (sx - 6, sy - 5, 12, 8))
+    pygame.draw.ellipse(s, tone, (sx - 5, sy - 4, 10, 6))
+    pygame.draw.circle(s, tone, (sx + 5 * face, sy - 5), 3)
+    if reg == 1:                       # long ears swept back from the head, whichever way it faces
+        hx = sx + 5 * face
+        pygame.draw.line(s, tone, (hx - face, sy - 7), (hx - face * 4, sy - 13), 2)
+        pygame.draw.line(s, tone, (hx, sy - 7), (hx - face * 2, sy - 14), 2)
+        pygame.draw.circle(s, (230, 190, 170), (sx - 6 * face, sy - 3), 2)      # cotton tail
+    else:
+        pygame.draw.line(s, tone, (sx + 5 * face, sy - 7), (sx + 4 * face, sy - 11), 2)
+    s.fill((20, 16, 24), (sx + 6 * face, sy - 6, 1, 1))
+
+
+def draw_wolf(s, sx, sy, face, tone, howl=False):
+    """A white Frostveil wolf, about a rabbit's size; howl lifts its head to the sky."""
+    grey = (186, 198, 216)
+    pygame.draw.ellipse(s, (25, 20, 28), (sx - 8, sy - 5, 16, 8))
+    pygame.draw.ellipse(s, tone, (sx - 7, sy - 4, 14, 6))
+    for lx in (-5, -2, 3, 6):
+        pygame.draw.line(s, grey, (sx + lx, sy + 1), (sx + lx, sy + 3))
+    pygame.draw.line(s, tone, (sx - 6 * face, sy - 3), (sx - 10 * face, sy - 7 + 3 * howl), 2)
+    hx, hy = sx + 6 * face, sy - 5 - 4 * howl
+    if howl:
+        pygame.draw.line(s, tone, (sx + 4 * face, sy - 4), (hx, hy), 3)
+    pygame.draw.circle(s, tone, (hx, hy), 3)
+    if howl:
+        pygame.draw.line(s, tone, (hx, hy - 1), (hx + 2 * face, hy - 6), 3)
+        s.set_at((hx + 2 * face, hy - 7), (90, 90, 110))
+    else:
+        pygame.draw.polygon(s, grey, [(hx + 2 * face, hy - 1), (hx + 6 * face, hy + 1), (hx + 2 * face, hy + 2)])
+        s.set_at((hx + 6 * face, hy + 1), (50, 50, 64))
+    pygame.draw.polygon(s, tone, [(hx - face, hy - 2), (hx, hy - 6), (hx + 2 * face, hy - 2)])
+    pygame.draw.line(s, grey, (hx, hy - 5), (hx, hy - 3))
+    s.fill((20, 16, 24), (hx + face, hy - 1, 1, 1))
+
+
 def map_life(s, cam, t, visible):
     """Small movements: water glints, lava, smoke, birds, critters, snow and stars."""
     def on(x):
@@ -1856,28 +2743,38 @@ def map_life(s, cam, t, visible):
         if on(x):
             flap = math.sin(t * 9 + i * 2) * 3
             pygame.draw.lines(s, (30, 30, 45), False, [(x - cam - 5, y - flap), (x - cam, y), (x - cam + 5, y - flap)], 1)
-    critters = [(0, 150, 178, 34, (236, 230, 214)), (0, 395, 62, 24, (165, 105, 62)), (1, 598, 176, 28, (60, 32, 34)),
-                (1, 830, 62, 30, (60, 32, 34)), (2, 1040, 66, 36, (230, 120, 60)), (2, 1255, 178, 30, (245, 250, 255))]
-    for i, (reg, x, y, roam, tone) in enumerate(critters):
+    map_ambient(s, cam, t, visible)
+    for i, (reg, x, y, roam, tone, kind) in enumerate(CRITTERS):
         if reg >= visible:
             continue
-        phase = t * .45 + i * 1.7
-        px = x + math.sin(phase) * roam
-        face = 1 if math.cos(phase) > 0 else -1
-        hop = abs(math.sin(t * 7 + i)) * (3 if abs(math.cos(phase)) > .25 else 0)
-        if on(px):
-            sx, sy = int(px) - cam, int(y - hop)
-            pygame.draw.ellipse(s, (25, 20, 28), (sx - 6, sy - 5, 12, 8))
-            pygame.draw.ellipse(s, tone, (sx - 5, sy - 4, 10, 6))
-            pygame.draw.circle(s, tone, (sx + 5 * face, sy - 5), 3)
-            if reg == 1:                       # long ears swept back from the head, whichever way it faces
-                hx = sx + 5 * face
-                pygame.draw.line(s, tone, (hx - face, sy - 7), (hx - face * 4, sy - 13), 2)
-                pygame.draw.line(s, tone, (hx, sy - 7), (hx - face * 2, sy - 14), 2)
-                pygame.draw.circle(s, (230, 190, 170), (sx - 6 * face, sy - 3), 2)      # cotton tail
+        off, howl = CRITTER_OFF.get(i), False
+        if off:
+            age = t - off["t0"]
+            if age > off["gone"]:
+                del CRITTER_OFF[i]
+                off = None
+            elif off["mode"] == "howl" and age < 1.5:
+                px, py, face, howl = off["x"], off["y"], off["face"], True
+            elif off["mode"] == "hide" and age < 1.4:         # startled: a quick spin, then bounding away
+                face = off["face"]
+                px = off["x"] + face * max(0, age - .25) * 70
+                py = off["y"] - (abs(math.sin(age * 9)) * 9 if age > .25 else math.sin(age * 12) ** 2 * 5)
+                if age < .25:
+                    face = 1 if int(age * 40) % 2 else -1
+                if on(px):
+                    draw_rabbit(s, int(px) - cam, int(py), face, tone, reg)
+                    if age < .5:
+                        draw_twinkle(s, int(px) - cam, int(py) - 14, 3, (255, 240, 170))
+                continue
             else:
-                pygame.draw.line(s, tone, (sx + 5 * face, sy - 7), (sx + 4 * face, sy - 11), 2)
-            s.fill((20, 16, 24), (sx + 6 * face, sy - 6, 1, 1))
+                continue
+        if not off:
+            px, py, face = critter_pos(i, t)
+        if on(px):
+            if kind == "wolf":
+                draw_wolf(s, int(px) - cam, int(py), face, tone, howl)
+            else:
+                draw_rabbit(s, int(px) - cam, int(py), face, tone, reg)
     for i in range(16):                            # embers in the wastes
         x = REGION_X[1] + 14 + (i * 97) % 400
         if visible > 1 and on(x):
@@ -1890,8 +2787,8 @@ def map_life(s, cam, t, visible):
                 y = (i * 41 + t * (13 + i % 11)) % VIEW.h
                 s.fill((255, 255, 255), (int(x - cam + math.sin(t * 2 + i) * 3), int(y), 1 + i % 2, 1 + i % 2))
     if visible > 3:                                # twinkling and drifting stars
-        for i in range(34):
-            x = REGION_X[3] + 10 + (i * 83 + t * (3 + i % 4)) % 205
+        for i in range(90):
+            x = REGION_X[3] + 10 + (i * 83 + t * (3 + i % 4)) % (MAP_W - REGION_X[3] - 20)
             y = (i * 47) % VIEW.h
             if on(x):
                 k = math.sin(t * (2 + i % 5) + i)
@@ -1929,9 +2826,10 @@ def paint_map():
     for reg, pts in rivers:
         for q in pts[::6]:
             s.fill((255, 255, 255), (int(q.x) + rng.randrange(-4, 3), int(q.y), 3, 1))
-    sky = pygame.Rect(REGION_X[3], 0, MAP_W - REGION_X[3], VIEW.h)
-    galaxy(s, sky, 77, [(1900, 150, 19, (150, 110, 200), True), (1665, 42, 8, (210, 130, 110), False),
-                        (1790, 26, 5, (120, 180, 210), False), (1640, 170, 6, (110, 190, 200), False)])
+    sky = pygame.Rect(REGION_X[3], 0, MAP_W - REGION_X[3], VIEW.h)            # one seamless sky, so nothing is cut off behind the Black Hole
+    s.fill(REGIONS[3][1], (BASE_W, 0, MAP_W - BASE_W, VIEW.h))
+    galaxy(s, sky, 77, [])
+    deep_space(s, sky, 91)
     roads = [q for n in range(1, len(NODES)) for q in road_points(n)]
     water = [q for _, pts in rivers for q in pts]
     keep = [pygame.Rect(n[2][0] - 50, n[2][1] - 52, 100, 80) for n in NODES]     # clearings around every location
@@ -1940,7 +2838,7 @@ def paint_map():
                 and not any(abs(x - q.x) < 10 + pad and abs(y - 5 - q.y) < 10 + pad for q in roads)
                 and not any(abs(x - q.x) < 11 + pad and abs(y - 7 - q.y) < 11 + pad for q in water)
                 and not any(abs(x - b[0]) < 17 for b in BORDERS))
-    for x, y in [(rng.randrange(MAP_W), rng.randrange(8, 196)) for _ in range(1300 * MAP_W // 1600)]:     # ground detail
+    for x, y in [(rng.randrange(BASE_W), rng.randrange(8, 196)) for _ in range(1300 * BASE_W // 1600)]:     # ground detail
         reg = sum(x >= b for b in bounds[1:4])
         if reg == 3 or not clear(x, y, 0):
             continue
@@ -1962,7 +2860,7 @@ def paint_map():
             pygame.draw.ellipse(s, (58, 30, 32), (x - r + 4, y - r // 2 + 1, max(2, r * 2 - 8), max(2, r // 2)))
             if r >= 11:
                 pygame.draw.ellipse(s, (245, 125, 40), (x - r // 2, y - 1, r, r // 3))
-    for x, y in sorted(((rng.randrange(MAP_W), rng.randrange(22, 190)) for _ in range(2100 * MAP_W // 1600)), key=lambda q: q[1]):
+    for x, y in sorted(((rng.randrange(BASE_W), rng.randrange(22, 190)) for _ in range(2100 * BASE_W // 1600)), key=lambda q: q[1]):
         reg = sum(x >= b for b in bounds[1:4])
         if reg == 3 or not clear(x, y, 4) or any(math.hypot(x - a, y - b) < c + 9 for a, b, c in craters):
             continue
@@ -2302,7 +3200,7 @@ def clean_item(item, slot=None):
     known = set(ATTRS) | {k + "_pct" for k in ATTRS}
     rarity = item.get("rarity", 0)
     rarity = max(0, min(len(RARITIES) - 1, rarity)) if isinstance(rarity, int) else 0
-    kind = item.get("kind") if item.get("kind") in ITEM_KINDS[item["slot"]] or item.get("crown") else ITEM_KINDS[item["slot"]][0]
+    kind = item.get("kind") if item.get("kind") in ITEM_KINDS[item["slot"]] or item.get("crown") or item.get("special") else ITEM_KINDS[item["slot"]][0]
     return {**item, "rarity": rarity, "kind": kind, "ilvl": item.get("ilvl", 1),
             "uid": item.get("uid") or random.getrandbits(40), "name": item.get("name") or f"{RARITIES[rarity][0]} {kind}",
             "stats": {k: v for k, v in item["stats"].items() if k in known and isinstance(v, (int, float))}}
@@ -2429,6 +3327,8 @@ class Hero:
 
     def unlocked(self, n):
         req = NODES[n][5]
+        if n == HOLE_NODE:
+            return FINAL_NODE in self.cleared
         if n == FINAL_NODE:
             return len(self.shards) == 3
         return req is None or req in self.cleared
@@ -2758,6 +3658,47 @@ CAST_TIME = 0.9           # shard ability animation
 JEWEL_TIME = 1.7
 
 
+SLASH_SIZE = (.6, .72, .84, .92, 1.0, 1.2, 1.35)     # grey hits are small, Royal is the classic size, Mythical and Holy grow
+
+
+def draw_slash(s, kind, x, y, k, n, rarity=0):
+    """Hit effect by weapon tier: smaller for plain weapons, the classic look at Royal, then fire (Mythical) and holy light (Holy)."""
+    size = SLASH_SIZE[min(rarity, 6)]
+    if size == 1.0:
+        _draw_slash(s, kind, x, y, k, n, rarity)
+    else:
+        tmp = pygame.Surface((180, 180), pygame.SRCALPHA)
+        _draw_slash(tmp, kind, 90, 90, k, n, rarity)
+        tmp = pygame.transform.scale(tmp, (int(180 * size), int(180 * size)))
+        s.blit(tmp, tmp.get_rect(center=(int(x), int(y))))
+    fade = 1 - k
+    if rarity == 5:                                   # Mythical: a shockwave of fire, rising embers and flame licks
+        pygame.draw.circle(s, (255, 90, 40), (int(x), int(y)), int(10 + 56 * k), 2)
+        pygame.draw.circle(s, (255, 190, 80), (int(x), int(y)), int(4 + 34 * k), 1)
+        for i in range(12):
+            a = i * math.tau / 12 + n
+            d = 14 + 40 * k + (i % 3) * 5
+            ex, ey = x + math.cos(a) * d, y + math.sin(a) * d * .7 - 26 * k * (1 + i % 2)
+            s.fill((255, 210, 90) if i % 2 else (255, 80, 40), (int(ex), int(ey), max(1, int(4 * fade)), max(1, int(4 * fade))))
+        for i in range(6):
+            a = i * math.tau / 6 + k * 2
+            pygame.draw.line(s, (255, 140, 50), (x + math.cos(a) * 12, y + math.sin(a) * 12),
+                             (x + math.cos(a) * (22 + 30 * k), y + math.sin(a) * (22 + 30 * k)), 2)
+    elif rarity >= 6:                                 # Holy: a burst of light, radiant rays, haloes and bright four-point stars
+        if k < .3:
+            pygame.draw.circle(s, (255, 255, 235), (int(x), int(y)), int(26 * (1 - k / .3)))
+        for i in range(14):
+            a = i * math.tau / 14 + n * .2
+            r0, r1 = 10 + 8 * k, 30 + 62 * k * (1 + (i % 2) * .4)
+            pygame.draw.line(s, (255, 250, 200) if i % 2 else (255, 255, 255),
+                             (x + math.cos(a) * r0, y + math.sin(a) * r0), (x + math.cos(a) * r1, y + math.sin(a) * r1), 2 if i % 2 else 1)
+        pygame.draw.circle(s, (255, 240, 170), (int(x), int(y)), int(12 + 62 * k), 2)
+        pygame.draw.circle(s, (255, 255, 255), (int(x), int(y)), int(6 + 40 * k), 1)
+        for i in range(6):
+            a, d = i * math.tau / 6 + k * 3, 24 + 40 * k
+            draw_twinkle(s, x + math.cos(a) * d, y + math.sin(a) * d * .8, max(2, int(9 * fade)), (255, 255, 255))
+
+
 def _vine(s, pts, width, dark, light, thorns=True):
     """A tapered, thorny tendril through the given points."""
     n = len(pts) - 1
@@ -3053,7 +3994,7 @@ def draw_twinkle(s, x, y, size, color):
     s.fill((255, 255, 255), (int(x) - 1, int(y) - 1, 3, 3))
 
 
-def draw_slash(s, kind, x, y, k, n, rarity=0):
+def _draw_slash(s, kind, x, y, k, n, rarity=0):
     """Procedural pixel hit effect. k runs 0..1; n alternates the angle of stacked hits."""
     flip = -1 if n % 2 else 1
     lift = (0, 0, -10, 10)[n % 4]
@@ -3295,6 +4236,41 @@ def open_url(url):
             pass
 
 
+def title_space(deco):
+    """A light touch of the map's sky on the title: a few spiral galaxies, glowing stars and small planets around the edges."""
+    rng = random.Random(14)
+    for cx, cy, size, tilt, tone in ((46, 112, 13, .5, (190, 170, 255)), (596, 46, 11, 2.4, (255, 200, 170)),
+                                     (236, 216, 9, 1.2, (160, 210, 255)), (614, 214, 8, .3, (255, 170, 220))):
+        for i in range(56):
+            a, d = i * .42, 1 + i * size / 56
+            for arm in (0, math.pi):
+                gx, gy = math.cos(a + arm) * d, math.sin(a + arm) * d * .42
+                x, y = cx + gx * math.cos(tilt) - gy * math.sin(tilt), cy + gx * math.sin(tilt) + gy * math.cos(tilt)
+                deco.set_at((int(x), int(y)), (*tuple(int(c * (.25 + .45 * (1 - i / 66))) for c in tone), 255))
+        pygame.draw.circle(deco, (255, 245, 225, 255), (cx, cy), 1)
+    for x, y, sz in ((20, 60, 2), (170, 20, 3), (110, 206, 2), (420, 214, 2), (520, 12, 3), (624, 118, 2), (330, 222, 3), (70, 176, 2)):
+        col = rng.choice([(255, 255, 255), (200, 220, 255), (255, 230, 190)])
+        deco.blit(soft_circle(sz * 2 + 2, col, 24), (x - sz * 2 - 2, y - sz * 2 - 2))
+        deco.fill((*col, 255), (x, y, sz // 2 + 1, sz // 2 + 1))
+        if sz >= 3:
+            pygame.draw.line(deco, (*col, 255), (x - sz * 2, y), (x + sz * 2, y))
+            pygame.draw.line(deco, (*col, 255), (x, y - sz * 2), (x, y + sz * 2))
+    for x, y, r, tone, ring, banded in ((24, 196, 8, (150, 110, 200), True, True), (612, 168, 6, (214, 160, 96), False, True),
+                                        (286, 214, 4, (120, 200, 190), False, False)):
+        if ring:
+            pygame.draw.arc(deco, (170, 140, 210, 255), (x - r * 2, y - r // 2, r * 4, r), 0, math.pi, 2)
+        pygame.draw.circle(deco, (*shade(tone, -45), 255), (x, y), r)
+        pygame.draw.circle(deco, (*tone, 255), (x - r // 5, y - r // 5), r * 4 // 5)
+        if banded:
+            for b in range(-r + 3, r - 2, max(3, r // 3)):
+                half = int(math.sqrt(max(0, r * r - b * b)))
+                pygame.draw.line(deco, (*shade(tone, -28 if (b // 3) % 2 else 18), 255), (x - half + 2, y + b), (x + half - 2, y + b))
+        pygame.draw.circle(deco, (*shade(tone, 40), 255), (x - r // 3, y - r // 3), max(1, r // 3))
+        pygame.draw.circle(deco, (*shade(tone, -70), 255), (x, y), r, 1)
+        if ring:
+            pygame.draw.arc(deco, (235, 210, 255, 255), (x - r * 2, y - r // 2, r * 4, r), math.pi, math.tau, 2)
+
+
 def draw_title_scene(s, t, saved):
     bd = title_backdrop()
     s.blit(bd, (0, 0))
@@ -3325,6 +4301,7 @@ def draw_title_scene(s, t, saved):
         for i in range(26):                                                   # a loose swirl of dust
             a = i * .5
             deco.set_at((int(604 + math.cos(a) * (2 + i * .5)), int(196 + math.sin(a) * (1 + i * .25))), (190, 170, 240, 120))
+        title_space(deco)
     s.blit(deco, (0, 0))
     for i in range(250, 560):                                                 # more stars, leaving the area around the title alone
         h = (i * 2654435761) & 0xffffffff
@@ -3737,11 +4714,14 @@ for _theme in GUARD_COLORS:
     BOSS_ART["warden_" + _theme] = (lambda *a, th=_theme: pygame.transform.scale(guard_image(th, *a), (120, 126)), None)
 
 
-def head_shot(kind, t):
-    """A boss's head and shoulders for the dialogue portrait."""
+def head_shot(kind, t, dead=False):
+    """A boss's head and shoulders for the dialogue portrait (dead: the shriveled, drained or frozen state after the fight)."""
     fn = {"Thorn Lord": thornlord_image, "Ember Tyrant": tyrant_image,
           "Frost Queen": queen_image, "Hollow Monarch": monarch_image}[kind]
-    img = boss_frame("face_" + kind, fn, t, 0, 0, 1, 0)       # the jewels are no longer theirs
+    if dead and kind != "Hollow Monarch":
+        img = boss_frame("deadface_" + kind, lambda *a, f=fn: f(*a, 1.0), t, 0, 0, 1, 0)
+    else:
+        img = boss_frame("face_" + kind, fn, t, 0, 0, 1, 0)       # the jewels are no longer theirs
     box_ = img.get_bounding_rect()
     area = pygame.Rect(0, 0, 76, 74)
     area.midtop = (img.get_width() // 2, max(0, box_.y - 2) if kind != "Ember Tyrant" else 6)
@@ -3750,7 +4730,7 @@ def head_shot(kind, t):
     return img, area.clip(img.get_rect())
 
 
-def draw_portrait(s, r, speaker, t, hero):
+def draw_portrait(s, r, speaker, t, hero, dead=False):
     if speaker == "Narrator":                      # an open book under drifting sparks
         cx, cy = r.centerx, r.centery + 8
         poly(s, (120, 70, 50), [(cx - 38, cy - 12), (cx, cy - 4), (cx + 38, cy - 12), (cx + 38, cy + 20), (cx, cy + 28), (cx - 38, cy + 20)])
@@ -3767,7 +4747,7 @@ def draw_portrait(s, r, speaker, t, hero):
         s.blit(img, img.get_rect(midtop=(r.centerx, r.y - img.get_bounding_rect().y + 4)))
         s.set_clip(None)
     else:
-        img, area = head_shot(speaker, t)
+        img, area = head_shot(speaker, t, dead)
         s.blit(img, area.move(r.centerx - area.w // 2 - area.x, r.centery - area.h // 2 - area.y), area)
 
 
@@ -4071,6 +5051,9 @@ def shard_impact(s, realm, vt, t):
         s.blit(fl, (0, 0))
 
 
+INTRO_STEP = [0, 0.0]      # which realm's shard is landing in the intro (advanced by clicks), and time since
+
+
 def draw_intro(s, t, line, lt, hero):
     """Storyboard for the opening: the Monarch's rage, the shards landing in each realm, and the one who stood unfazed."""
     cx = 320
@@ -4111,10 +5094,10 @@ def draw_intro(s, t, line, lt, hero):
                     s.fill(SHARD_COLORS[i], (int(x - (tx - x0) * .03 * j), int(y - (ty - y0) * .03 * j), 5 - j // 2, 5 - j // 2))
                 draw_shard(s, x, y, i, True, 16)
         return
-    realm = (int(lt / 2.4) % 3) if line == 3 else 0
+    realm = INTRO_STEP[0] if line == 3 else 0
     scene_bg(s, realm, t)
     if line == 3:                                                           # a shard lands in each realm
-        shard_impact(s, realm, lt % 2.4, t)
+        shard_impact(s, realm, INTRO_STEP[1] % 2.4, t)
     elif line == 4:                                                         # creatures fall into a rage
         veil = pygame.Surface((W, 240), pygame.SRCALPHA)
         veil.fill((50, 0, 10, 110))
@@ -4156,7 +5139,7 @@ def draw_summon(s, t, line, lt, hero):
         s.blit(img, img.get_rect(center=(int(x) + shake, int(y))))
 
 
-def draw_scene(s, region, picture, speaker, t, progress, hero, line=0, lt=0.0):
+def draw_scene(s, region, picture, speaker, t, progress, hero, line=0, lt=0.0, dead=False):
     """The animated stage above the dialogue box."""
     if picture == "shatter":
         s.fill((10, 6, 22))
@@ -4176,8 +5159,14 @@ def draw_scene(s, region, picture, speaker, t, progress, hero, line=0, lt=0.0):
         if picture != "summon":
             cy = 40
     elif speaker in ("Thorn Lord", "Ember Tyrant", "Frost Queen"):
-        img = boss_frame("scene_boss", {"Thorn Lord": thornlord_image, "Ember Tyrant": tyrant_image,
-                                        "Frost Queen": queen_image}[speaker], t, 0, 0, 1, 0)
+        fn = {"Thorn Lord": thornlord_image, "Ember Tyrant": tyrant_image, "Frost Queen": queen_image}[speaker]
+        if dead:                                                     # after the fight: wilted, cooled or frozen and fading
+            img = boss_frame("scene_dead_" + speaker, lambda *a, f=fn: f(*a, 1.0), t, 0, 0, 1, 0)
+            if speaker == "Frost Queen":
+                img = img.copy()
+                img.set_alpha(int(190 + 25 * math.sin(t * 2)))
+        else:
+            img = boss_frame("scene_boss", fn, t, 0, 0, 1, 0)
         s.blit(img, img.get_rect(midbottom=(480, 226)))
     if picture == "shatter":                       # one crown breaking into three
         k = max(0, min(1, progress * 2.2 - .5))
@@ -4331,9 +5320,16 @@ class Battle:
     THRONE_SPOTS = [(394, 162, .94), (592, 162, .92), (322, 120, .76), (612, 112, .74)]   # the Monarch's guard
     HERO = (130, 190)
 
-    def __init__(self, hero, node):
+    def __init__(self, hero, node, custom=None):
         self.hero, self.node = hero, node
         self.name, self.region, _, self.scaling, self.ilvl, _, self.waves = NODES[node]
+        self.mode = self.scales = self.heal_share = self.story = None     # Hollow Palace / Boss Rush runs bring their own spec
+        self.floor = 0
+        if custom:
+            self.name, self.scaling, self.ilvl, self.waves = custom["name"], custom["scaling"], custom["ilvl"], custom["waves"]
+            self.region = 3
+            self.mode, self.floor, self.scales = custom["mode"], custom.get("floor", 0), custom.get("scales")
+            self.heal_share, self.story = custom.get("heal"), custom.get("story")
         self.st = hero.stats()
         self.hp = self.st["life"]
         self.wave, self.enemies, self.target = -1, [], None
@@ -4370,8 +5366,11 @@ class Battle:
     def next_wave(self):
         self.wave += 1
         self.shield = getattr(self, "shield", 0)
+        if self.scales:
+            self.scaling = self.scales[self.wave]
         if self.wave:
-            self.heal((THRONE_HEAL if self.node == FINAL_NODE else WAVE_HEAL) + self.hero.bonus("wave_heal"))
+            self.heal(self.heal_share if self.heal_share is not None else
+                      (THRONE_HEAL if self.node == FINAL_NODE else WAVE_HEAL) + self.hero.bonus("wave_heal"))
         self.t, self.target = 0.0, None
         self.shield = self.st["shield"]
         self.steps = self.hero.bonus("step")
@@ -4395,6 +5394,10 @@ class Battle:
                 self.speech_tint = BOSSES[kind]["banner"]
                 bare = BOSSES[kind].get("jewel") in self.taken
                 self.say(REMATCH[kind] if bare and kind in REMATCH else BOSSES[kind]["intro"], 4.0)
+        if self.mode == "trial":                    # four bosses share the stage: the Monarch looms, the wardens stand in front
+            for e in self.enemies:
+                x, y, depth = {"monarch": (505, 126, 1.0), "thornlord": (410, 176, .7), "tyrant": (596, 176, .7), "queen": (326, 150, .62)}[e.kind]
+                e.x, e.y, e.scale = x, y, depth * 2.0
         for mod in (k[1:] for k in wave if k.startswith("+")):     # a random creature that suits the ability
             able = [e for e in self.enemies if e.kind in CARRIERS[mod] and mod not in e.mods]
             if able:
@@ -4484,9 +5487,10 @@ class Battle:
         rarity = w["rarity"] if w else 0
         self.fx.append([w["kind"] if w else "Fist", r.centerx, r.centery, -0.07 * n, n, rarity])
         if rarity >= LEGENDARY:
-            for _ in range(7):
+            for _ in range(7 if rarity == LEGENDARY else 14 if rarity == 5 else 22):
                 self.parts.append([r.centerx, r.centery, random.uniform(-110, 110), random.uniform(-130, 30),
-                                   random.uniform(0.25, 0.6), random.choice([RARITIES[rarity][1], (255, 255, 255)])])
+                                   random.uniform(0.25, 0.6 if rarity == LEGENDARY else 0.9),
+                                   random.choice([RARITIES[rarity][1], (255, 255, 255)] if rarity != 5 else [(255, 90, 40), (255, 200, 80), (255, 255, 255)])])
     def swing(self, e=None, n=0):
         e = e if e and e.hp > 0 else self.aim()
         self.struck = e
@@ -4629,6 +5633,7 @@ class Battle:
 
     def kill(self, e):
         self.hero.counts["kills"] = self.hero.counts.get("kills", 0) + 1
+        self.hero.counts["k_" + e.kind] = self.hero.counts.get("k_" + e.kind, 0) + 1          # the bestiary's count for this creature
         e.fade = 0.4
         if e.boss:
             e.fade, e.cast, e.mode, e.ice = 0.9, None, None, 0.0
@@ -4650,8 +5655,23 @@ class Battle:
         if random.random() < 0.55 * (1 + self.st["luck"]):
             self.drop(e.x, e.y - 20)
 
+    def special_item(self):
+        """Palace and Rush loot. Mythical drops from floor 10 and Holy from floor 25; relics stop at Royal so the Triune Crown stays the best."""
+        slot = random.choice(self.hero.open_slots() or SLOTS)
+        if self.mode in ("rush", "trial"):
+            w = [0, 0, 0, 0, 60, 35, 5] if self.mode == "rush" else [0, 0, 0, 0, 30, 55, 15]
+        else:
+            base = list(drop_weights(self.ilvl)) + [0] * 7
+            f = self.floor
+            keep = max(.15, 1 - f / 40)
+            w = [x * keep for x in base[:5]] + [0 if f < 10 else min(20, (f - 9) * 1.5), 0 if f < 25 else min(15, f - 24)]
+        r = random.choices(range(7), w)[0]
+        if slot == "relic":
+            r = min(r, 4)
+        return make_item(self.ilvl, slot=slot, rarity=r)
+
     def drop(self, x, y):
-        item = make_item(self.ilvl, luck=self.st["luck"], slots=self.hero.open_slots())
+        item = self.special_item() if self.mode else make_item(self.ilvl, luck=self.st["luck"], slots=self.hero.open_slots())
         self.loot.append(item)
         self.hero.give(item)
         self.number(x, y, "LOOT!", RARITIES[item["rarity"]][1], 20)
@@ -4749,6 +5769,8 @@ class Battle:
         self.over = result
         if result != "VICTORY":
             return
+        if self.mode:
+            return self.finish_special()
         if self.node in SHARD_NODES and SHARD_NODES[self.node] not in self.hero.shards:
             self.new_shard = SHARD_NODES[self.node]
             self.hero.shards.add(self.new_shard)
@@ -4757,6 +5779,22 @@ class Battle:
             self.hero.skill_points += 1
         self.hero.cleared.add(self.node)
         for i in range(4 if self.node in SHARD_NODES else 2):
+            self.drop(260 + i * 45, 60)
+
+    def finish_special(self):
+        c = self.hero.counts
+        if self.mode == "palace":
+            c["palace"] = max(c.get("palace", 0), self.floor)
+            n = 1 + (self.floor % 5 == 0) + (self.floor % 10 == 0)
+        elif self.mode == "trial":
+            c["trial_clears"] = c.get("trial_clears", 0) + 1
+            c["trial_time"] = round(min(c.get("trial_time", 9e9), self.fight_t), 1)
+            n = 4
+        else:
+            c["rush_clears"] = c.get("rush_clears", 0) + 1
+            c["rush_time"] = round(min(c.get("rush_time", 9e9), self.fight_t), 1)
+            n = 3
+        for i in range(n):
             self.drop(260 + i * 45, 60)
 
     def update(self, dt):
@@ -5084,7 +6122,7 @@ class Battle:
         for f in self.floats if not self.over else []:
             ui.text(f[2], (f[0], f[1]), f[3], f[4], "center")
         if self.wave == 0 and self.t < STORY_TIME and not self.over:   # a word about the place as the fight opens
-            lines = ui.wrap(place_text(self.node, self.hero), 316, 15)
+            lines = ui.wrap(self.story or place_text(self.node, self.hero), 316, 15)
             ui.panel((196, 4, 336, len(lines) * 12 + 10), (30, 24, 46))
             for i, line in enumerate(lines):
                 ui.text(line, (364, 15 + i * 12), (215, 205, 240), 15, "center", 326)
@@ -5111,10 +6149,15 @@ class Battle:
 # ===================== GAME =====================
 TABS = [("map", "Map"), ("attr", "Stats"), ("skill", "Skills"), ("forge", "Forge"), ("settings", "Options")]
 BIND_NAMES = {"map": "Map", "attr": "Stats", "skill": "Skills", "forge": "Forge", "settings": "Options",
-              "scrap": "Sell / scrap", "equip": "Equip", "auto": "Auto replay", "next": "Auto next", "achv": "Achievements"}
+              "scrap": "Sell / scrap", "equip": "Equip", "auto": "Auto replay", "next": "Auto next", "achv": "Achievements",
+              "best": "Bestiary", "coll": "Collection"}
 DEFAULT_BINDS = {"map": pygame.K_m, "attr": pygame.K_a, "skill": pygame.K_k, "forge": pygame.K_f,
                  "settings": pygame.K_o, "scrap": pygame.K_s, "equip": pygame.K_e, "auto": pygame.K_r, "next": pygame.K_n,
-                 "achv": pygame.K_c}      # A already opens Stats, so achievements take C
+                 "achv": pygame.K_c, "best": pygame.K_b, "coll": pygame.K_l}      # A already opens Stats, so achievements take C
+CREATOR_BINDS = {"map": pygame.K_a, "attr": pygame.K_s, "skill": pygame.K_d, "forge": pygame.K_f, "settings": pygame.K_o,
+                 "scrap": pygame.K_w, "equip": pygame.K_e, "auto": pygame.K_r, "next": pygame.K_t,
+                 "achv": pygame.K_q, "best": pygame.K_b, "coll": pygame.K_c}
+PRESETS = {"Default": DEFAULT_BINDS, "Creator": CREATOR_BINDS}
 FIXED_KEYS = "u1234567"    # unequip and the number keys keep their jobs
 NUMBER_KEYS = [pygame.K_1, pygame.K_2, pygame.K_3, pygame.K_4, pygame.K_5, pygame.K_6, pygame.K_7]
 
@@ -5134,6 +6177,8 @@ class Game:
         self.ui = UI(screen)
         data = Storage.read()
         self.beaten = isinstance(data, dict) and bool(data.get("beaten"))
+        self.konami = isinstance(data, dict) and bool(data.get("konami"))      # the title-screen code, kept across new games
+        self.kbuf = []
         self.saved = data if isinstance(data, dict) and isinstance(data.get("hero"), dict) else None
         draft = data.get("draft") if isinstance(data, dict) else None
         self.draft = {k: (draft.get(k, 0) % len(v) if isinstance(draft.get(k, 0), int) else 0) for k, v in LOOK_OPTIONS.items()} \
@@ -5163,6 +6208,8 @@ class Game:
         self.binding, self.controls = None, False
         self.show_armor = False
         self.toasts, self.toast_t, self.achv_t, self.achv_open = [], 0.0, 0.0, False
+        self.bestiary_open = self.collection_open = False
+        self.best_sel = self.best_row = 0
         self.editing, self.edit_look = False, None
         self.claim_hold = 0.0
         self.auto, self.auto_t = False, 0.0       # replay the level after every win or loss
@@ -5170,6 +6217,10 @@ class Game:
         stored = (self.saved or {}).get("binds")
         if isinstance(stored, dict):
             self.binds.update({k: v for k, v in stored.items() if k in DEFAULT_BINDS and isinstance(v, int)})
+        self.preset = (self.saved or {}).get("preset")
+        if self.preset not in ("Default", "Creator", "Custom"):
+            self.preset = next((n for n, p in PRESETS.items() if p == self.binds), "Custom")
+        self.preset_open, self.ctl_row = False, 0
         self.admin, self.typed = False, ""      # test mode never touches the real save
         self.pan, self.grab = [0.0, 0.0], None
         self.mzoom, self.szoom, self.zhud, self.zmouse = 1.0, 1.0, None, (0, 0)     # map and skill-tree zoom
@@ -5185,8 +6236,8 @@ class Game:
         if self.state not in ("play", "ending", "cutscene"):
             return
         self.beaten = self.beaten or "ending" in self.hero.seen
-        data = {"version": SAVE_VERSION, "hero": self.hero.to_data(), "brightness": self.brightness, "binds": self.binds,
-                "beaten": self.beaten}
+        data = {"version": SAVE_VERSION, "hero": self.hero.to_data(), "brightness": self.brightness, "binds": self.binds, "preset": self.preset,
+                "beaten": self.beaten, "konami": self.konami}
         if Storage.write(data):
             self.saved = data
             self.save_note = "Progress saved."
@@ -5194,11 +6245,14 @@ class Game:
             self.save_note = "SAVE FAILED - check disk or browser storage."
         self.save_t = 0
 
+    def flags(self):
+        return {**({"beaten": True} if self.beaten else {}), **({"konami": True} if self.konami else {})}
+
     def reset_game(self):
         self.auto = False
         """Erases the save and every bit of run state, then returns to the title."""
         if not self.admin:                     # leaving test mode keeps the real save
-            Storage.write({"beaten": True} if self.beaten else None)
+            Storage.write(self.flags() or None)
             self.saved = None
         self.admin = False
         self.hero, self.battle = Hero(), None
@@ -5218,11 +6272,125 @@ class Game:
         came_from = self.tab
         self.tab, self.node = tab, None
         self.pan, self.grab, self.confirm = [0.0, 0.0], None, None
-        self.binding, self.controls = None, False
+        self.binding, self.controls, self.preset_open = None, False, False
+        self.achv_open = self.bestiary_open = self.collection_open = False        # overlays never outlive the tab they were opened on
         if tab == "map" and self.battle and self.battle.over and not (self.auto and came_from != "map"):
             self.battle = None                     # (with auto on, coming back keeps the result so it carries on)
 
+    def palace_spec(self, floor):
+        pool = ["golem", "scorpion", "cultist", "imp", "magma", "hound", "yeti", "witch", "crystal", "wisp", "snow", "beetle",
+                "knight", "seraph", "treant", "ogre", "shroom", "shaman"]
+        waves = []
+        for w in range(3):
+            wave = random.sample(pool, min(5, 3 + floor // 10 + (w == 2)))
+            for mod in random.sample(["+burn", "+poison", "+rimed"], 0 if floor < 3 else 1 if floor < 8 else 2):
+                wave.append(mod)
+            waves.append(wave)
+        if floor % 5 == 0:
+            waves = waves[:1] + [[("warden_thorn", "warden_ember", "warden_frost")[(floor // 5 - 1) % 3]]]
+            if floor % 10 == 0:
+                waves.append(["monarch", "guard_thorn", "guard_ember", "guard_frost"])
+        lines = ["A new floor opens beneath the old.", "The Palace remembers every step you took.", "Hollow stone, hollow halls. Something waits above.",
+                 "The deeper you climb, the hungrier it gets."]
+        return {"mode": "palace", "floor": floor, "name": f"Hollow Palace - Floor {floor}", "scaling": 150 * 1.07 ** (floor - 1),
+                "ilvl": 22 + min(23, floor // 2), "waves": waves, "story": f"Floor {floor}. " + lines[floor % 4]}
+
+    def rush_spec(self):
+        waves = [["thornlord:poison"], ["tyrant:burn"], ["queen:rimed", "witch:poison", "wisp:burn"], ["warden_thorn"], ["warden_ember"],
+                 ["warden_frost"], ["monarch", "guard_thorn", "guard_ember", "guard_frost"]]
+        return {"mode": "rush", "name": "Boss Rush", "scaling": 150, "scales": [150, 170, 190, 200, 205, 210, 230], "ilvl": 36,
+                "waves": waves, "heal": .5, "story": "Seven bosses, one after another. You recover half your health between fights."}
+
+    def trial_spec(self):
+        return {"mode": "trial", "name": "Timed Trial", "scaling": 330, "ilvl": 40, "waves": [["thornlord", "tyrant", "queen", "monarch"]],
+                "heal": 0, "story": "The Thorn Lord, Ember Tyrant, Frost Queen and Hollow Monarch, all at once and stronger. The clock stops when they fall or you do."}
+
+    def start_special(self, mode, floor=1):
+        spec = self.palace_spec(floor) if mode == "palace" else self.trial_spec() if mode == "trial" else self.rush_spec()
+        self.special = (mode, floor)
+        self.battle = Battle(self.hero, HOLE_NODE, spec)
+        self.tab, self.node, self.fade = "map", None, 0.6
+
+    def hub_panel(self, keys):
+        ui, h = self.ui, self.hero
+        s = ui.s
+        veil = _cache.get("dim") or _cache.setdefault("dim", pygame.Surface((W, VIEW.h)))
+        veil.set_alpha(150)
+        s.blit(veil, (0, 0))
+        r = pygame.Rect(36, 8, 568, 184)
+        ui.panel(r, (14, 10, 26))
+        ui.text("THE BLACK HOLE", (320, 20), (255, 200, 120), 22, "center")
+        ui.text("Extra game modes. Step in, play for a while, and come back whenever you like.", (320, 38), (190, 180, 215), 15, "center")
+        c = h.counts
+        floor, rush_t, trial_t = c.get("palace", 0), c.get("rush_time"), c.get("trial_time")
+        mmss = lambda v: f"{int(v // 60)}:{v % 60:04.1f}" if v else "--"
+        cards = [("Hollow Palace", ["Endless floors,", "each harder than the last.", f"Best floor: {floor}", "Mythical and Holy loot deeper in."], "palace", 1),
+                 ("Boss Rush", ["Seven bosses back to back.", "Half health back between fights.", f"Best: {mmss(rush_t)}", f"Clears: {c.get('rush_clears', 0)}"], "rush", 10),
+                 ("Timed Trial", ["Three wardens and the Monarch", "at once, much stronger.", "The clock runs until one side falls.", f"Fastest: {mmss(trial_t)}"], "trial", 25),
+                 ("???", ["Something is coming."], "tbd", 50)]
+        for i, (title, lines, mode, need) in enumerate(cards):
+            x = r.x + 10 + i * 138
+            open_ = h.level >= need and mode != "tbd"
+            box_ = pygame.Rect(x, 56, 130, 104)
+            ui.panel(box_, (34, 26, 52) if open_ else (22, 18, 34))
+            ui.text(title if h.level >= need else "???", (x + 65, 62), (255, 220, 120) if open_ else (120, 112, 140), 17, "center")
+            if h.level < need:
+                lines = ["Locked.", f"Reach level {need}."]
+            for j, line in enumerate(lines):
+                ui.text(line, (x + 65, 80 + j * 11), (210, 200, 230) if open_ else (110, 104, 128), 14, "center", 124)
+            if open_:
+                if ui.button((x + 25, 138, 80, 18), "Enter") or (pygame.K_1 + i) in keys:
+                    self.start_special(mode)
+                    return
+            else:
+                pygame.draw.rect(s, (60, 54, 74), (x + 56, 138, 18, 12))
+                pygame.draw.arc(s, (60, 54, 74), (x + 58, 131, 14, 14), 0, math.pi, 2)
+        if ui.button((r.centerx - 40, 166, 80, 20), "Close [Esc]") or pygame.K_ESCAPE in keys:
+            self.node = None
+
+    def special_results(self, b, keys):
+        ui = self.ui
+        won, c = b.over == "VICTORY", self.hero.counts
+        ui.panel((170, 30, 300, 136))
+        ui.text(b.over, (320, 50), (255, 220, 90) if won else (240, 100, 100), 34, "center")
+        if b.mode == "palace":
+            ui.text(f"Floor {b.floor} cleared" if won else f"Fell on floor {b.floor}", (320, 76), anchor="center")
+            ui.text(f"Best floor: {c.get('palace', 0)}    XP +{b.xp}    Drops: {len(b.loot)}", (320, 92), (200, 190, 215), 16, "center")
+            primary = "Next floor [Space]" if won else "New run [Space]"
+        else:
+            trial = b.mode == "trial"
+            t = c.get("trial_time" if trial else "rush_time")
+            took = f"{int(b.fight_t // 60)}:{b.fight_t % 60:04.1f}"
+            ui.text(f"Cleared in {took}" if won else f"Fell after {took}" if trial else f"Fell at boss {b.wave + 1} of {len(b.waves)}", (320, 76), anchor="center")
+            ui.text((f"Best: {int(t // 60)}:{t % 60:04.1f}    " if t else "") + f"XP +{b.xp}    Drops: {len(b.loot)}", (320, 92), (200, 190, 215), 16, "center")
+            primary = "Again [Space]"
+        if b.ups:
+            ui.text(f"LEVEL UP!  +{b.ups * POINTS_PER_LEVEL} attribute points", (320, 110), (140, 220, 255), anchor="center")
+
+        def go():
+            mode, floor = self.special
+            self.start_special(mode, floor + 1 if (won and mode == "palace") else 1 if mode == "palace" else 1)
+
+        if self.auto and self.celebrate is None and (self.auto == 2 and won or self.auto == 1):
+            self.auto_t += self.dt
+            ui.text(f"Auto in {max(0, math.ceil(1.8 - self.auto_t))}...", (320, 160), (150, 210, 255), 15, "center")
+            if self.auto_t >= 1.8:
+                self.auto_t = 0.0
+                go()
+                return
+        if self.celebrate is not None:
+            return
+        if ui.button((190, 132, 130, 22), primary) or pygame.K_SPACE in keys:
+            go()
+        elif ui.button((340, 132, 110, 22), "Leave [Esc]") or pygame.K_ESCAPE in keys:
+            self.battle = None
+            self.set_auto(False)
+            self.node = self.cursor = HOLE_NODE
+
     def start_battle(self, node):
+        if node == HOLE_NODE:
+            self.node = node
+            return
         if node == FIRST_SKY and "ascension" not in self.hero.seen:
             self.play_scene("ascension", node)
             return
@@ -5235,6 +6403,7 @@ class Game:
         """Shows a cutscene once; `then` is a battle node to start afterwards."""
         self.hero.seen.add(name)
         self.scene, self.line, self.typed_t, self.then = name, 0, 0.0, then
+        INTRO_STEP[:] = [0, 0.0]
         self.battle, self.node = None, None
         self.go("cutscene")
 
@@ -5252,11 +6421,13 @@ class Game:
         region, picture, lines = CUTSCENES[self.scene]
         speaker, text = lines[self.line]
         self.typed_t += self.dt
+        INTRO_STEP[1] += self.dt
         shown = int(self.typed_t * SCENE_SPEED)
-        draw_scene(ui.s, region, picture, speaker, self.t, self.line / max(1, len(lines) - 1), self.hero, self.line, self.typed_t)
+        draw_scene(ui.s, region, picture, speaker, self.t, self.line / max(1, len(lines) - 1), self.hero, self.line, self.typed_t,
+                   self.scene in ("shard0", "shard1", "shard2"))
         ui.panel((8, 246, 624, 106), (24, 18, 40))
         ui.panel((18, 256, 88, 86), (44, 34, 66))
-        draw_portrait(ui.s, pygame.Rect(20, 258, 84, 82), speaker, self.t, self.hero)
+        draw_portrait(ui.s, pygame.Rect(20, 258, 84, 82), speaker, self.t, self.hero, self.scene in ("shard0", "shard1", "shard2"))
         ui.text(speaker if speaker != "You" else "You, the seeker", (120, 258), SPEAKERS[speaker], 22)
         left = shown
         for i, line in enumerate(ui.wrap(text, 490, 21)):
@@ -5269,7 +6440,9 @@ class Game:
         if ui.button((560, 8, 72, 18), "Skip [Tab]", size=15) or pygame.K_TAB in keys:
             self.end_scene()
         elif click or keys & {pygame.K_SPACE, pygame.K_RETURN, pygame.K_KP_ENTER}:
-            if not done:
+            if self.scene == "intro" and self.line == 3 and INTRO_STEP[0] < 2:      # one click per shard: green, orange, blue
+                INTRO_STEP[:] = [INTRO_STEP[0] + 1, 0.0]
+            elif not done:
                 self.typed_t = len(text) / SCENE_SPEED + 1
             elif self.line + 1 < len(lines):
                 self.line, self.typed_t = self.line + 1, 0.0
@@ -5290,11 +6463,26 @@ class Game:
         elif b.over == "DEFEAT":
             c["deaths"] = c.get("deaths", 0) + 1
 
+    def grant_secrets(self):
+        h = self.hero
+        if self.admin or not h:
+            return
+        if self.konami and "nes" not in h.seen:
+            h.seen.add("nes")
+            h.give(nes_ring())
+            self.toasts.append(("NES Controller Ring", "Added to your loot!"))
+            self.save()
+        for (opt, name), cond in COSMETIC_LOCK.items():
+            if name in BOSS_LOOKS and cond(h) and "cos:" + name not in h.seen:
+                h.seen.add("cos:" + name)
+                self.toasts.append((name, "New look unlocked!"))
+                self.save()
+
     def check_achievements(self):
         h = self.hero
         if self.admin or not h:
             return
-        others = all(a[0] in h.achv for a in ACHIEVEMENTS if a[0] != "swift")
+        others = all(a[0] in h.achv for a in ACHIEVEMENTS if a[0] != "swift" and a[0] not in HIDDEN_ACH)
         for aid, name, _, stat, goal, reward in ACHIEVEMENTS:
             if aid == "swift" and not others:
                 h.counts.pop("swift", None)             # a fast kill only counts once everything else is earned
@@ -5335,11 +6523,20 @@ class Game:
 
     def achievements_view(self, keys):
         ui, h = self.ui, self.hero
+        ui.s.fill((22, 18, 36))
         ui.panel((40, 2, 560, 196))
-        shown = [a for a in ACHIEVEMENTS if a[0] != "swift" or all(x[0] in h.achv for x in ACHIEVEMENTS if x[0] != "swift")]
+        core = all(x[0] in h.achv for x in ACHIEVEMENTS if x[0] != "swift" and x[0] not in HIDDEN_ACH)
+        shown = [a for a in ACHIEVEMENTS if (a[0] == "swift" and core) or (a[0] in HIDDEN_ACH and a[0] in h.achv)
+                 or (a[0] != "swift" and a[0] not in HIDDEN_ACH)]
+        rows = (len(shown) + 5) // 6
+        self.ach_row = max(0, min(max(0, rows - 3), getattr(self, "ach_row", 0) - ui.wheel))
         ui.text(f"ACHIEVEMENTS  {len(h.achv)}/{len(shown)}", (320, 14), (255, 220, 120), 20, "center")
+        scrollbar(ui.s, 595, 30, 139, self.ach_row, 3, rows)
         for i, (aid, name, desc, stat, goal, reward) in enumerate(shown):
-            r = pygame.Rect(53 + (i % 6) * 90, 30 + (i // 6) * 48, 84, 43)
+            row = i // 6 - self.ach_row
+            if not 0 <= row < 3:
+                continue
+            r = pygame.Rect(53 + (i % 6) * 90, 30 + row * 48, 84, 43)
             done = aid in h.achv
             hot = ui.over(r)
             ui.panel(r, (40, 52, 40) if done else (30, 26, 44), (120, 200, 120) if done else (240, 210, 120) if hot else (190, 150, 80))
@@ -5391,27 +6588,44 @@ class Game:
                 if used == key:
                     self.binds[other] = self.binds[self.binding]
             self.binds[self.binding] = key
-            self.binding = None
+            self.binding, self.preset = None, "Custom"
             self.save()
             break
         return set()
 
     def controls_view(self, keys):
         ui = self.ui
+        ui.s.fill((22, 18, 36))
         ui.panel((90, 4, 460, 192))
-        ui.text("CONTROLS", (320, 20), (255, 220, 120), 24, "center")
-        for i, (action, name) in enumerate(BIND_NAMES.items()):
-            x, y = 108 + (i // 5) * 220, 34 + (i % 5) * 24
+        ui.text("CONTROLS", (106, 10), (255, 220, 120), 22)
+        names = list(BIND_NAMES.items())
+        vis = 5
+        self.ctl_row = max(0, min(len(names) - vis, self.ctl_row - ui.wheel + ((pygame.K_DOWN in keys) - (pygame.K_UP in keys))))
+        drop = pygame.Rect(390, 8, 140, 20)
+        ui.text("Layout", (384, 12), (190, 180, 215), 16, "topright")
+        for i in range(vis):
+            action, name = names[self.ctl_row + i]
+            x, y = 130, 34 + i * 26
             ui.text(name, (x, y + 6), size=17)
             waiting = self.binding == action
-            if ui.button((x + 106, y, 92, 21), "Press a key" if waiting else self.key_name(action), active=waiting, size=15):
+            if ui.button((x + 180, y, 110, 21), "Press a key" if waiting else self.key_name(action), active=waiting, size=15) and not self.preset_open:
                 self.binding = None if waiting else action
-        ui.text("Click a key, then press the new one. Esc cancels.", (320, 157), (180, 170, 200), 15, "center")
-        if ui.button((170, 168, 140, 21), "Default keys"):
-            self.binds, self.binding = dict(DEFAULT_BINDS), None
-            self.save()
-        if ui.button((330, 168, 140, 21), "Back [Esc]") or pygame.K_ESCAPE in keys:
+        scrollbar(ui.s, 535, 34, vis * 26 - 5, self.ctl_row, vis, len(names))
+        ui.text("Click a key, then press the new one. Esc cancels.", (320, 167), (180, 170, 200), 15, "center")
+        if ui.button((240, 176, 160, 18), "Back [Esc]", size=15) or (pygame.K_ESCAPE in keys and not self.preset_open):
             self.controls, self.binding = False, None
+        if pygame.K_ESCAPE in keys:
+            self.preset_open = False
+        if ui.button(drop, f"{self.preset}  v", size=15):
+            self.preset_open = not self.preset_open
+        if self.preset_open:                                   # drawn last so it sits over the list
+            for i, name in enumerate(("Default", "Creator", "Custom")):
+                if ui.button((drop.x, drop.bottom + 2 + i * 22, drop.w, 20), name, active=name == self.preset, size=15):
+                    self.preset_open = False
+                    if name in PRESETS:
+                        self.binds, self.binding = dict(PRESETS[name]), None
+                    self.preset = name              # Custom on its own changes nothing: the keys stay as they were
+                    self.save()
 
     # ---------- item actions ----------
     def gear_changed(self):
@@ -5453,6 +6667,15 @@ class Game:
         ui, s = self.ui, self.ui.s
         draw_title_scene(s, self.t, (self.saved or {}).get("hero") or ({"look": self.draft} if self.draft else None))
         self.typed = (self.typed + "".join(chr(k) for k in keys if pygame.K_a <= k <= pygame.K_z))[-len(ADMIN_CODE):]
+        for k in sorted(keys):                                  # the one other title code: up up down down left right left right b a
+            if k in KONAMI:
+                self.kbuf = (self.kbuf + [k])[-len(KONAMI):]
+        if self.kbuf == KONAMI and not self.konami:
+            self.konami, self.kbuf = True, []
+            data = {**self.saved, "konami": True} if self.saved else {**({"draft": self.draft} if self.draft else {}), **self.flags()}
+            if Storage.write(data) and self.saved:
+                self.saved = data
+            self.say("Code accepted. Something small and gray is waiting in your loot.", 4.0)
         if self.typed == ADMIN_CODE:
             self.typed, self.admin, self.wipe_armed = "", True, False
             self.hero = admin_hero((self.saved or {}).get("hero", {}).get("look"))
@@ -5522,12 +6745,12 @@ class Game:
         if hot and ui.click:
             self.show_armor = not self.show_armor
         for i, (name, opts) in enumerate(LOOK_OPTIONS.items()):
-            if not self.beaten:
-                opts = [o for o in opts if o[1] != RAINBOW]
+            avail = [j for j, o in enumerate(opts) if look_ok(h, name, j, o, self.beaten)]
+            if h.look[name] not in avail:
+                h.look[name] = avail[0]
             x, y = (202 if i < 6 else 420), 44 + (i % 6) * 45
             ui.panel((x, y, 210, 41))
             ui.text("Favorite Color" if name == "Favorite" else name, (x + 105, y + 11), (255, 220, 120), 15, "center")
-            h.look[name] = min(h.look[name], len(opts) - 1)
             label, col = opts[h.look[name]]
             if name == "Skin" and col is None:
                 col = PAL["f"]
@@ -5538,9 +6761,9 @@ class Game:
             ui.text(label, (x + 118 if col else x + 105, y + 28), size=17, anchor="center")
             for bx, step, arrow in ((x + 6, -1, "<"), (x + 180, 1, ">")):
                 if ui.button((bx, y + 18, 24, 19), arrow):
-                    h.look[name] = (h.look[name] + step) % len(opts)
+                    h.look[name] = avail[(avail.index(h.look[name]) + step) % len(avail)]
         if ui.button((150, 320, 130, 26), "Randomize [R]") or pygame.K_r in keys:
-            h.look = {k: random.randrange(len(v) - (0 if self.beaten else v[-1][1] == RAINBOW)) for k, v in LOOK_OPTIONS.items()}
+            h.look = {k: random.choice([j for j, o in enumerate(v) if look_ok(h, k, j, o, self.beaten)]) for k, v in LOOK_OPTIONS.items()}
         back = ui.button((10, 320, 100, 26), "< Back")
         if back and self.editing:
             h.look = self.edit_look                         # cancel: keep the old look
@@ -5550,7 +6773,7 @@ class Game:
         if back:
             self.draft = dict(h.look)                       # keep the design for the title screen and next time
             if not self.saved and not self.admin:
-                Storage.write({"draft": self.draft, **({"beaten": True} if self.beaten else {})})
+                Storage.write({"draft": self.draft, **self.flags()})
             self.go("title")
             return
         if self.editing:
@@ -5594,6 +6817,111 @@ class Game:
             ui.text(f"Crown {len(h.shards) - (pending is not None)}/3", (570, 5), (255, 220, 120), anchor="topright")
             for i in range(3):
                 draw_shard(ui.s, 586 + i * 18, 10, i, i in h.shards and i != pending, 8)
+
+    def map_secrets(self, mouse, cam):
+        """Clicks on the world itself: dummies, the trainer's hut, the chapel bell, birds, rabbits and wolves."""
+        ui, h, t, c = self.ui, self.hero, self.t, self.hero.counts
+        wx, wy = mouse[0] + cam, mouse[1]
+
+        def near(x, y, r):
+            return (wx - x) ** 2 + (wy - y) ** 2 <= r * r
+        for dx in (-25, 25):                                                       # Training Yard dummies
+            if near(45 + dx, 134, 12):
+                c["dummy_hits"] = c.get("dummy_hits", 0) + 1
+                MAP_FX.append(["straw", 45 + dx, 130, t])
+                MAP_FX.append(["text", 45 + dx, 114, t, "Thwack!", (255, 230, 150)])
+                ui.click = False
+                return
+        if pygame.Rect(48, 64, 30, 32).collidepoint(wx, wy):                       # the trainer's hut
+            left = [k for k, done in (("rabbitfoot", "rabbitfoot" in h.seen), ("feather", "feather" in h.seen),
+                                      ("furcoat", "furcoat" in h.seen), ("dummy", "dummy" in h.achv), ("bell", "bell" in h.achv)) if not done]
+            text = TRAINER_HINTS[random.choice(left)] if left and random.random() < .15 else random.choice(TRAINER_TIPS)
+            MAP_FX[:] = [f for f in MAP_FX if f[0] != "speech"] + [["speech", 62, 62, t, text]]
+            ui.click = False
+            return
+        if h.visible_regions() > 1 and pygame.Rect(590, 29, 38, 70).collidepoint(wx, wy):     # the Ash Chapel
+            c["bell_rings"] = c.get("bell_rings", 0) + 1
+            MAP_FX[:] = [f for f in MAP_FX if f[0] != "bell"] + [["bell", 615, 50, t]]
+            ui.click = False
+            return
+        for i in range(5):                                                         # birds over the March
+            bx, by = bird_pos(i, t)
+            if near(bx, by, 10):
+                if "feather" not in h.seen:
+                    h.seen.add("feather")
+                    self.toasts.append(("Feather Hat", "New look unlocked!"))
+                    MAP_FX.append(["feather", bx, by, t])
+                    self.save()
+                else:
+                    MAP_FX.append(["text", bx, by - 6, t, "Tweet!", (200, 235, 255)])
+                ui.click = False
+                return
+        for i, (reg, _, _, _, _, kind) in enumerate(CRITTERS):
+            if reg >= h.visible_regions() or i in CRITTER_OFF:
+                continue
+            px, py, face = critter_pos(i, t)
+            if not near(px, py - 4, 10):
+                continue
+            if kind == "rabbit":
+                if "rabbitfoot" not in h.seen:
+                    h.seen.add("rabbitfoot")
+                    h.give(rabbit_foot())
+                    self.toasts.append(("Rabbit's Foot", "Added to your loot!"))
+                    self.save()
+                MAP_FX.append(["text", px, py - 16, t, "!", (255, 240, 170)])
+                CRITTER_OFF[i] = {"mode": "hide", "t0": t, "gone": 14, "x": px, "y": py, "face": -face}
+            else:
+                c["wolf_howls"] = c.get("wolf_howls", 0) + 1
+                CRITTER_OFF[i] = {"mode": "howl", "t0": t, "gone": 45, "x": px, "y": py, "face": face}
+                MAP_FX.append(["text", px, py - 22, t, "AWOOOO!", (225, 240, 255)])
+                if c["wolf_howls"] >= 3 and "furcoat" not in h.seen:
+                    h.seen.add("furcoat")
+                    self.toasts.append(("White Mink Coat", "New look unlocked!"))
+                    self.save()
+            ui.click = False
+            return
+
+    def draw_map_fx(self, s, cam):
+        ui, t = self.ui, self.t
+        life = {"straw": .8, "text": 1.1, "feather": 1.8, "bell": 2.6, "speech": 5.0}
+        MAP_FX[:] = [f for f in MAP_FX if t - f[3] < life[f[0]]]
+        for f in MAP_FX:
+            kind, x, y, t0 = f[:4]
+            age, sx = t - t0, int(x - cam)
+            if not -60 < sx < W + 60:
+                continue
+            if kind == "straw":
+                for j in range(9):
+                    s.fill((225, 190, 95) if j % 2 else (190, 150, 70), (int(sx + (j - 4) * 5 * age), int(y - 16 * age + 46 * age * age * (.6 + j % 3 * .3)), 2, 2))
+            elif kind == "text":
+                ui.text(f[4], (sx, int(y - age * 16)), f[5], 15, "center")
+            elif kind == "feather":
+                fx, fy = sx + math.sin(age * 6) * 6, y + age * 24
+                pygame.draw.polygon(s, (190, 225, 245), [(fx, fy), (fx + 3, fy + 5), (fx, fy + 9), (fx - 3, fy + 5)])
+                pygame.draw.line(s, (120, 190, 230), (fx, fy), (fx, fy + 10))
+            elif kind == "bell":
+                ang = math.sin(age * 13) * .75 * max(0.0, 1 - age / 2.4)
+                px_, py_ = sx, y - 6
+                s.fill((28, 20, 30), (sx - 5, int(y) - 8, 9, 11))               # clear the idle bell, then swing the real one
+                pts = [(px_ + math.cos(ang) * dx - math.sin(ang) * dy, py_ + math.sin(ang) * dx + math.cos(ang) * dy)
+                       for dx, dy in ((-3, 0), (3, 0), (5, 9), (-5, 9))]
+                pygame.draw.polygon(s, (230, 185, 70), pts)
+                pygame.draw.polygon(s, (120, 80, 30), pts, 1)
+                cx_, cy_ = px_ - math.sin(ang) * 11, py_ + math.cos(ang) * 11
+                pygame.draw.circle(s, (90, 60, 30), (int(cx_), int(cy_)), 2)
+                for k in range(3):
+                    rr = (age * 46 + k * 11) % 33
+                    if age < 2.0:
+                        pygame.draw.circle(s, (255, 230, 150), (sx, y + 3), int(rr) + 4, 1)
+                if age < .9:
+                    ui.text("DONG", (sx, y - 22 - int(age * 10)), (255, 235, 170), 18, "center")
+            elif kind == "speech":
+                lines = ui.wrap(f[4], 150, 14)
+                bw, bh = 160, len(lines) * 12 + 8
+                r = pygame.Rect(max(4, min(W - bw - 4, sx - 10)), max(2, int(y) - bh - 6), bw, bh)
+                ui.panel(r, (30, 24, 46))
+                for j, line in enumerate(lines):
+                    ui.text(line, (r.x + 6, r.y + 5 + j * 12), (235, 228, 205), 14)
 
     def node_label(self, msg, x, y, color):
         w = self.ui.font(15).size(msg)[0] + 10
@@ -5643,11 +6971,22 @@ class Game:
         s = ui.s
         inside = s.get_rect().collidepoint(mouse)
         reachable = [n for n in range(len(NODES)) if h.unlocked(n) and NODES[n][1] < h.visible_regions()]
-        newest = next((n for n in reachable if n not in h.cleared), reachable[-1])
+        newest = next((n for n in reachable if n not in h.cleared and n != HOLE_NODE), reachable[-1] if reachable[-1] != HOLE_NODE else reachable[-2])
         if self.frontier != newest or self.cursor not in reachable:           # jump to the newest level
             self.frontier = self.cursor = newest
             self.cam_to = NODES[self.cursor][2][0] - W // 2
         step = (bool(keys & {pygame.K_RIGHT, pygame.K_UP}) - bool(keys & {pygame.K_LEFT, pygame.K_DOWN}))
+        held = pygame.key.get_pressed()
+        hd = bool(held[pygame.K_RIGHT] or held[pygame.K_UP]) - bool(held[pygame.K_LEFT] or held[pygame.K_DOWN])
+        if step:
+            self.rep_t = -.3                                                  # a tap moves one level; holding repeats after a short delay
+        elif hd:
+            self.rep_t = getattr(self, "rep_t", -.3) + self.dt
+            if self.rep_t >= .11:
+                self.rep_t -= .11
+                step = hd
+        else:
+            self.rep_t = -.3
         jump = None
         if step:
             jump = reachable[max(0, min(len(reachable) - 1, reachable.index(self.cursor) + step))]
@@ -5679,7 +7018,7 @@ class Game:
         for n, node in enumerate(NODES):                       # dirt roads
             if n == 0 or node[1] >= visible:
                 continue
-            pts = [(p.x - cam, p.y) for p in road_points(n) if node[1] < 3 or p.x <= BORDERS[2][0]]
+            pts = [(p.x - cam, p.y) for p, wet in zip(road_points(n), lava_mask(n)) if not wet and (node[1] < 3 or p.x <= BORDERS[2][0])]
             if not pts:
                 continue
             open_ = h.unlocked(n)
@@ -5699,6 +7038,18 @@ class Game:
             if not -40 < x < W + 40 or reg >= visible:
                 continue
             open_, done = h.unlocked(n), n in h.cleared
+            if n == HOLE_NODE:                                # the post-game hub: animated, no marker
+                if not open_:
+                    continue
+                draw_hub_hole(s, x, y, self.t)
+                if not busy:
+                    self.node_label(name, x, y + 30, (255, 220, 170))
+                    if (mouse[0] - x) ** 2 + (mouse[1] - y) ** 2 < 34 ** 2:
+                        ui.tip = [name, "Extra game modes", "Click to enter"]
+                        if ui.click:
+                            ui.click = False
+                            self.node = self.cursor = n
+                continue
             shard = SHARD_NODES.get(n)
             boss = shard is not None or n == FINAL_NODE
             rad = 16 if boss else 9
@@ -5745,6 +7096,9 @@ class Game:
                     if ui.click and open_:
                         ui.click = False
                         self.node = self.cursor = n
+        self.draw_map_fx(s, cam)
+        if not busy and ui.click and inside:
+            self.map_secrets(mouse, cam)
         if busy:
             self.node_panel(keys)
             return
@@ -5752,7 +7106,7 @@ class Game:
         name, reg, (x, y), *_ = NODES[n]
         x -= cam
         if -20 < x < W + 20:                       # bouncing pointer over the keyboard selection
-            top = y - (66 if n in SHARD_NODES else 40 if n == FINAL_NODE else 30) + int(math.sin(self.t * 6) * 3)
+            top = y - (66 if n in SHARD_NODES else 40 if n == FINAL_NODE else 44 if n == HOLE_NODE else 30) + int(math.sin(self.t * 6) * 3)
             for grow, c in ((2, (30, 20, 40)), (0, (255, 240, 130))):
                 pygame.draw.polygon(s, c, [(x - 7 - grow, top - grow), (x + 7 + grow, top - grow), (x, top + 9 + grow)])
         hud = self.zhud
@@ -5762,7 +7116,7 @@ class Game:
         if self.reveal is None and self.celebrate is None:
             mine, rec = h.power(), self.node_power(n)
             ui.panel((140, 178, 360, 19), (30, 24, 46))
-            ui.text(f"{name}  -  power {rec} (yours {mine})  -  [Space] play", (320, 188),
+            ui.text(f"{name}  -  power {rec} (yours {mine})  -  [Space] play" if n != HOLE_NODE else f"{name}  -  extra game modes  -  [Space] enter", (320, 188),
                     (150, 235, 150) if mine >= rec else (250, 190, 150), 15, "center", 350)
             if pygame.K_SPACE in keys:
                 if abs(NODES[n][2][0] - self.cam - W / 2) < W / 2:
@@ -5798,6 +7152,8 @@ class Game:
             ui.s, ui.mouse = s, wmouse
 
     def node_panel(self, keys):
+        if self.node == HOLE_NODE:
+            return self.hub_panel(keys)
         ui, h, n = self.ui, self.hero, self.node
         s = ui.s
         veil = _cache.get("dim") or _cache.setdefault("dim", pygame.Surface((W, VIEW.h)))
@@ -5851,6 +7207,8 @@ class Game:
         if tip:
             ui.tip, ui.fixed_tip = tip, True
         self.auto_button((548, 26, 86, 18))
+        if b.mode == "trial":
+            ui.text(f"{int(b.fight_t // 60)}:{b.fight_t % 60:04.1f}", (94, 76), (255, 230, 150), 20, "center")
         if not b.over:
             self.auto_t = 0.0
             on_button = False
@@ -5874,6 +7232,8 @@ class Game:
             elif ui.click and ui.s.get_rect().collidepoint(mouse) and not on_button:
                 b.click(mouse)
             return
+        if b.mode:
+            return self.special_results(b, keys)
         ui.panel((170, 30, 300, 136))
         won = b.over == "VICTORY"
         ui.text(b.over, (320, 50), (255, 220, 90) if won else (240, 100, 100), 34, "center")
@@ -5887,7 +7247,7 @@ class Game:
         elif won and b.node == 0 and 1 not in self.hero.cleared:
             ui.text("Mossy Gate awaits when you're stronger.", (320, 110), (200, 190, 215), anchor="center")
         after = b.node + 1
-        onward = won and after < len(NODES) and self.hero.unlocked(after)
+        onward = won and after < len(NODES) and after != HOLE_NODE and self.hero.unlocked(after)
         spots = (176, 274, 372) if onward else (190, None, 325)
         wide = 92 if onward else 125
         if self.auto and self.celebrate is None and (self.auto == 1 or onward):
@@ -5904,8 +7264,7 @@ class Game:
         if ui.button((spots[0], 132, wide, 22), "Replay [Space]" if onward else "Fight again [Space]") \
                 or pygame.K_SPACE in keys:
             self.start_battle(b.node)
-        elif onward and (ui.button((spots[1], 132, wide, 22), "Next [Enter]")
-                         or keys & {pygame.K_RETURN, pygame.K_KP_ENTER}):
+        elif onward and (ui.button((spots[1], 132, wide, 22), "Next [Tab]") or pygame.K_TAB in keys):
             self.cursor = after
             self.start_battle(after)
         elif ui.button((spots[2], 132, wide, 22), "Map [Esc]") or pygame.K_ESCAPE in keys:
@@ -6000,19 +7359,19 @@ class Game:
         ui.s.fill((22, 18, 36))
         ui.panel((130, 8, 380, 184))
         ui.text("OPTIONS", (320, 26), (255, 220, 120), 26, "center")
-        ui.text("Brightness", (160, 56), size=19)
-        ui.text(f"{round(self.brightness * 100)}%", (480, 56), size=19, anchor="topright")
-        track = pygame.Rect(204, 82, 232, 10)
+        ui.text("Brightness", (160, 44), size=19)
+        ui.text(f"{round(self.brightness * 100)}%", (480, 44), size=19, anchor="topright")
+        track = pygame.Rect(204, 68, 232, 10)
         ui.bar(track, (self.brightness - 0.6) / 0.8, (240, 200, 90))
         knob = track.x + int((self.brightness - 0.6) / 0.8 * track.w)
-        ui.panel((knob - 5, 77, 11, 20), (200, 170, 100))
+        ui.panel((knob - 5, 63, 11, 20), (200, 170, 100))
         for x, step, sign in ((166, -0.1, "-"), (450, 0.1, "+")):
-            if ui.button((x, 77, 26, 20), sign):
+            if ui.button((x, 63, 26, 20), sign):
                 self.brightness = round(max(0.6, min(1.4, self.brightness + step)), 2)
                 self.save()
         if ui.down and ui.over(track.inflate(0, 16)):
             self.brightness = round(0.6 + max(0, min(1, (ui.mouse[0] - track.x) / track.w)) * 0.8, 2)
-        if ui.button((170, 118, 140, 28), "Save & Exit"):
+        if ui.button((170, 92, 140, 26), "Save & Exit"):
             self.save()
             if self.save_note.startswith("SAVE FAILED"):       # stay put rather than lose progress silently
                 self.say(self.save_note, 3.0)
@@ -6022,15 +7381,121 @@ class Game:
                 self.set_auto(False)
                 self.go("title")
                 return
-        if ui.button((330, 118, 140, 28), "Change Character"):
+        if ui.button((330, 92, 140, 26), "Change Character"):
             self.editing, self.edit_look = True, dict(self.hero.look)
             self.go("create")
             return
-        if ui.button((170, 152, 140, 28), "Controls"):
+        if ui.button((170, 124, 140, 26), "Controls"):
             self.controls = True
-        if ui.button((330, 152, 140, 28), "Achievements"):
+        if ui.button((330, 124, 140, 26), "Achievements"):
             self.achv_open = True
-        ui.text(self.save_note, (320, 190), (140, 220, 160), 15, "center")
+        if ui.button((170, 156, 140, 26), "Bestiary"):
+            self.bestiary_open = True
+        if ui.button((330, 156, 140, 26), "Collection"):
+            self.collection_open = True
+        ui.text(self.save_note, (320, 183), (140, 220, 160), 14, "center")
+
+    def bestiary_view(self, keys):
+        ui, h = self.ui, self.hero
+        s = ui.s
+        s.fill((22, 18, 36))
+        kinds = list(ENEMIES)
+        cols, cell = 8, 40
+        rows = (len(kinds) + cols - 1) // cols
+        vis = 3
+        step = (pygame.K_RIGHT in keys) - (pygame.K_LEFT in keys) + cols * ((pygame.K_DOWN in keys) - (pygame.K_UP in keys))
+        before = self.best_sel
+        self.best_sel = max(0, min(len(kinds) - 1, self.best_sel + step))
+        self.best_row = max(0, min(rows - vis, self.best_row - ui.wheel))
+        sel_row = self.best_sel // cols
+        if self.best_sel != before:                          # arrow keys drag the view along; the wheel scrolls freely
+            if sel_row < self.best_row:
+                self.best_row = sel_row
+            elif sel_row >= self.best_row + vis:
+                self.best_row = sel_row - vis + 1
+        known = sum(h.counts.get("k_" + k, 0) >= lore_goal(k) for k in kinds)
+        ui.panel((6, 4, 340, 192))
+        ui.text("BESTIARY", (16, 9), (255, 220, 120), 20)
+        ui.text(f"Lore found {known}/{len(kinds)}", (336, 12), (190, 180, 215), 15, "topright")
+        for i in range(self.best_row * cols, min(len(kinds), (self.best_row + vis) * cols)):
+            kind = kinds[i]
+            r = pygame.Rect(12 + (i % cols) * (cell + 1), 34 + (i // cols - self.best_row) * (cell + 1), cell, cell)
+            boss = "boss" in ENEMIES[kind]
+            if i == self.best_sel:
+                ui.panel(r, (62, 48, 88), (255, 220, 120))
+            elif boss:
+                ui.panel(r, (66, 36, 40), (255, 150, 60))
+            else:
+                ui.panel(r, (36, 28, 54))
+            if boss:                                       # bosses get a double frame and corner studs
+                pygame.draw.rect(s, (255, 200, 90), r.inflate(-6, -6), 1)
+                for cx, cy in (r.topleft, r.topright, r.bottomleft, r.bottomright):
+                    s.fill((255, 220, 120), (cx - 1 if cx == r.left else cx - 3, cy - 1 if cy == r.top else cy - 3, 4, 4))
+            img = bestiary_image(kind, 30)
+            met = h.counts.get("k_" + kind, 0) > 0
+            if not met:
+                img = silhouette(img)
+            s.blit(img, img.get_rect(center=r.center))
+            if h.counts.get("k_" + kind, 0) >= lore_goal(kind):
+                pygame.draw.circle(s, (255, 220, 120), (r.right - 6, r.y + 6), 3)
+            if ui.over(r):
+                ui.tip = [ENEMIES[kind]["name"] if h.counts.get("k_" + kind, 0) else "???"]
+                if ui.click:
+                    self.best_sel = i
+        scrollbar(s, 342, 34, 3 * (cell + 1) - 1, self.best_row, vis, rows)
+        kind = kinds[self.best_sel]
+        d = ENEMIES[kind]
+        kills, goal = h.counts.get("k_" + kind, 0), lore_goal(kind)
+        ui.panel((352, 4, 282, 192))
+        img = bestiary_image(kind, 74, self.t)
+        met = kills > 0
+        s.blit(img if met else silhouette(img), img.get_rect(midbottom=(430, 92)))
+        ui.text(d["name"] if met else "???", (480, 14), (255, 220, 120) if met else (130, 122, 150), 19, fit=150)
+        ui.text(f"Defeated: {kills}", (480, 36), (190, 220, 255), 16)
+        desc = f'"{LORE.get(kind, "Little is known of this creature.")}"' if met else "Defeat it once to learn what it is."
+        for j, line in enumerate(ui.wrap(desc, 262, 16)):
+            ui.text(line, (364, 104 + j * 13), (215, 205, 240) if met else (130, 122, 150), 16)
+        pygame.draw.line(s, (80, 70, 110), (364, 138), (622, 138))
+        if kills >= goal:
+            ui.text("Lore", (364, 141), (255, 220, 120), 14)
+            for j, line in enumerate(ui.wrap(DEEP_LORE.get(kind, d["name"]), 262, 14)[:4]):
+                ui.text(line, (364, 153 + j * 11), (230, 225, 245), 14)
+        else:
+            ui.text("Lore: ???", (364, 144), (130, 122, 150), 15)
+            ui.text(f"Defeat {goal - kills} more to uncover it.", (364, 158), (130, 122, 150), 15, fit=256)
+        if ui.button((14, 170, 80, 20), "Back", size=15) or pygame.K_ESCAPE in keys:
+            self.bestiary_open = False
+
+    def collection_view(self, keys):
+        ui, h = self.ui, self.hero
+        s = ui.s
+        s.fill((22, 18, 36))
+        ui.panel((60, 4, 520, 192))
+        got = sum(bool(f(h)) for _, _, f in COLLECTION)
+        ui.text("COLLECTION", (76, 9), (255, 220, 120), 20)
+        ui.text(f"{got}/{len(COLLECTION)} found", (564, 12), (190, 180, 215), 15, "topright")
+        rows, vis = (len(COLLECTION) + 1) // 2, 4
+        step = (pygame.K_DOWN in keys) - (pygame.K_UP in keys)
+        self.coll_row = max(0, min(max(0, rows - vis), getattr(self, "coll_row", 0) - ui.wheel + step))
+        for i, (name, hint, found) in enumerate(COLLECTION):
+            row = i // 2 - self.coll_row
+            if not 0 <= row < vis:
+                continue
+            x, y = 74 + (i % 2) * 248, 34 + row * 32
+            ok = bool(found(h))
+            r = pygame.Rect(x, y, 238, 30)
+            ui.panel(r, (44, 34, 66) if ok else (24, 20, 38))
+            if ok:
+                pygame.draw.circle(s, (255, 220, 120), (x + 15, y + 15), 7)
+                pygame.draw.circle(s, (255, 245, 190), (x + 15, y + 15), 7, 1)
+            else:
+                pygame.draw.circle(s, (60, 54, 76), (x + 15, y + 15), 7)
+                ui.text("?", (x + 15, y + 9), (130, 122, 150), 15, "center")
+            ui.text(name if ok else "???", (x + 30, y + 3), (240, 235, 250) if ok else (130, 122, 150), 16, fit=202)
+            ui.text(hint if ok else "Not found yet.", (x + 30, y + 16), (170, 160, 195) if ok else (110, 104, 128), 13, fit=202)
+        scrollbar(s, 571, 34, vis * 32 - 4, self.coll_row, vis, rows)
+        if ui.button((270, 168, 100, 18), "Back [Esc]", size=15) or pygame.K_ESCAPE in keys:
+            self.collection_open = False
 
     def skill_view(self):
         """Full-height overlay with a pannable tree: drag with the mouse or use the arrow keys."""
@@ -6310,14 +7775,15 @@ class Game:
             self.set_auto(0 if self.auto == 1 else 1)           # retry on, then off
         if self.binds["next"] in keys:
             self.set_auto(0 if self.auto == 2 else 2)           # next on, then off
-        if self.binds["achv"] in keys and self.state == "play":
-            if self.achv_open and self.tab == "settings":
-                self.achv_open = False
-                self.open_tab(getattr(self, "achv_prev", "map"))       # press again: back where you were
-            else:
-                self.achv_prev = self.tab if self.tab != "settings" else "map"
-                self.open_tab("settings")
-                self.achv_open, self.controls, self.binding = True, False, None
+        for bind, attr in (("achv", "achv_open"), ("best", "bestiary_open"), ("coll", "collection_open")):
+            if self.binds[bind] in keys and self.state == "play":
+                if getattr(self, attr) and self.tab == "settings":
+                    self.open_tab(getattr(self, "achv_prev", "map"))       # press again: back where you were
+                else:
+                    if self.tab != "settings":
+                        self.achv_prev = self.tab
+                    self.open_tab("settings")
+                    setattr(self, attr, True)
         if self.tab == "skill":
             self.sel, self.hovered = None, None
             self.top_bar()
@@ -6344,6 +7810,10 @@ class Game:
         elif self.tab == "settings":
             if self.achv_open:
                 self.achievements_view(keys)
+            elif self.bestiary_open:
+                self.bestiary_view(keys)
+            elif self.collection_open:
+                self.collection_view(keys)
             elif self.controls:
                 self.controls_view(keys)
             else:
@@ -6405,6 +7875,7 @@ class Game:
         self.achv_t -= self.dt
         if self.achv_t <= 0:
             self.achv_t = 0.5
+            self.grant_secrets()
             self.check_achievements()
         self.toast()
         if self.celebrate is not None:
@@ -6436,7 +7907,7 @@ class Game:
             if f"shard{i}" not in self.hero.seen:
                 self.play_scene(f"shard{i}")
 
-    END_LEN = 12.6           # seconds of the Monarch dissolving after the player moves on
+    END_LEN = 6.3            # seconds of the Monarch dissolving after the player moves on
 
     def crown_scene(self):
         """Ending. 0-2s: the crown lifts and shatters as his beam fails (his middle turns to vapor); then "NO!";
@@ -6445,7 +7916,7 @@ class Game:
         s = ui.s
         d = pygame.draw
         T = self.t - self.end0
-        S = (self.t - self.end_s0) if self.end_s0 is not None else -1.0
+        S = (self.t - self.end_s0) * 2 if self.end_s0 is not None else -1.0       # swing, vapor and dissolve play at double speed
         s.fill((16, 8, 34))
         for i in range(90):
             s.set_at(((i * 97) % W, int(i * 53 - self.t * (6 + i % 20)) % H), (200, 190, 240))
